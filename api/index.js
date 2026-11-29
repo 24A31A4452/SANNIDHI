@@ -121,6 +121,12 @@ async function initDb() {
     returns: memDb.public.getType("float"),
     implementation: (a, b) => Math.max(a, b)
   });
+  memDb.public.registerFunction({
+    name: "replace",
+    args: [memDb.public.getType("text"), memDb.public.getType("text"), memDb.public.getType("text")],
+    returns: memDb.public.getType("text"),
+    implementation: (str, from, to) => str ? str.split(from).join(to) : str
+  });
   const adapter = memDb.adapters.createPg();
   const rawPool = new adapter.Pool();
   console.log("\u2705 PostgreSQL Engine initialized successfully.");
@@ -324,12 +330,10 @@ async function runMigrations(db) {
     UPDATE users SET username = 'CSD0001', email = 'csd0001@gmail.com' WHERE username = 'CDS0001' OR username = 'FAC2021001';
 
     UPDATE users SET email = 'csd0001@gmail.com' WHERE username = 'CSD0001';
-    UPDATE users SET email = REPLACE(email, '@pragati.ac.in', '@gmail.com') WHERE role = 'faculty' AND email LIKE '%@pragati.ac.in';
-    UPDATE users SET email = REPLACE(email, '@SANNIDHI .edu', '@gmail.com') WHERE role = 'faculty';
-    
+    UPDATE users SET email = 'ramesh.sharma@gmail.com' WHERE username = 'FAC2021001';
     UPDATE faculty SET email = 'csd0001@gmail.com' WHERE faculty_id = 'CSD0001';
-    UPDATE faculty SET email = REPLACE(email, '@pragati.ac.in', '@gmail.com') WHERE email LIKE '%@pragati.ac.in';
-    UPDATE faculty SET email = REPLACE(email, '@SANNIDHI .edu', '@gmail.com');
+    UPDATE faculty SET email = 'ramesh.sharma@gmail.com' WHERE faculty_id = 'FAC2021001';
+    UPDATE faculty SET email = 'priya.sundaram@gmail.com' WHERE faculty_id = 'FAC2021002';
   `);
   console.log("\u2705 PostgreSQL Schema migrations & indexes complete. Faculty emails updated to @gmail.com.");
 }
