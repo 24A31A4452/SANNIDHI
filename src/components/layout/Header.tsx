@@ -1,5 +1,5 @@
 import React from 'react';
-import { Menu, Bell, Shield, User, GraduationCap, ChevronDown, Check } from 'lucide-react';
+import { Menu, Bell, Shield, User, GraduationCap, ChevronDown, Check, Search, Calendar } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { UserRole } from '../../types/auth';
 
@@ -14,12 +14,20 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileSidebar }) => {
   const roles: { id: UserRole; label: string; desc: string; icon: any }[] = [
     { id: 'admin', label: 'Admin Portal', desc: 'Academic Management', icon: Shield },
     { id: 'faculty', label: 'Faculty Portal', desc: 'Attendance & Marking', icon: User },
-    { id: 'student', label: 'Student Portal', desc: 'Roll No: 21CS001', icon: GraduationCap },
+    { id: 'student', label: 'Student Portal', desc: 'Roll No: 24A31A4452', icon: GraduationCap },
   ];
+
+  // Dynamic formatted date matching reference: Mon, 1 Dec 2026
+  const todayFormatted = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date());
 
   return (
     <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 md:px-6 backdrop-blur">
-      {/* Left: Mobile hamburger & title */}
+      {/* Left: Mobile hamburger & Global Search Bar */}
       <div className="flex items-center gap-3">
         <button
           onClick={onOpenMobileSidebar}
@@ -28,26 +36,36 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileSidebar }) => {
         >
           <Menu className="w-5 h-5" />
         </button>
-        <div className="hidden sm:block">
-          <h1 className="text-sm md:text-base font-semibold text-slate-800">
-            SANNIDHI – Smart Attendance System
-          </h1>
-          <p className="text-[11px] text-slate-500">
-            Academic Session 2024-2025 • Odd Semester
-          </p>
+
+        {/* Search Bar matching reference */}
+        <div className="relative flex items-center">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Search students, faculty..."
+            className="w-52 sm:w-64 md:w-80 pl-9 pr-4 py-2 text-xs rounded-full border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition shadow-inner-sm text-slate-700"
+          />
         </div>
       </div>
 
-      {/* Right: Quick Role Switcher Pill & Profile */}
-      <div className="flex items-center gap-3 md:gap-4">
+      {/* Right: Date, Notifications, Role Switcher & Profile */}
+      <div className="flex items-center gap-2.5 md:gap-4">
+        {/* Date Display matching reference */}
+        <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 rounded-lg">
+          <Calendar className="w-4 h-4 text-slate-500" />
+          <span>{todayFormatted}</span>
+        </div>
+
+        <div className="hidden sm:block h-5 w-px bg-slate-200" />
+
         {/* Demo Role Switcher */}
         <div className="relative">
           <button
             onClick={() => setRoleMenuOpen(!roleMenuOpen)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-100/70 text-blue-900 text-xs font-medium transition shadow-soft-sm"
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-100/70 text-blue-900 text-xs font-medium transition shadow-soft-sm"
           >
             <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
-            <span className="hidden sm:inline text-blue-600 font-semibold">Demo Role:</span>
+            <span className="hidden md:inline text-blue-600 font-semibold">Demo:</span>
             <span className="capitalize font-bold text-slate-800">{role}</span>
             <ChevronDown className="w-3.5 h-3.5 text-blue-600" />
           </button>
@@ -88,23 +106,21 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileSidebar }) => {
           )}
         </div>
 
-        {/* Notifications */}
+        {/* Notifications with Badge matching reference */}
         <button
-          className="relative p-2 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition"
+          className="relative p-2 rounded-full text-slate-600 hover:text-slate-800 hover:bg-slate-100 transition"
           title="Notifications"
         >
           <Bell className="w-4 h-4" />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full" />
+          <span className="absolute top-1 right-1 w-4 h-4 bg-rose-500 text-white rounded-full text-[9px] font-bold flex items-center justify-center">
+            1
+          </span>
         </button>
 
-        {/* User Pill */}
-        <div className="flex items-center gap-2.5 pl-2 border-l border-slate-200">
-          <div className="w-8 h-8 rounded-full bg-[#1E3A8A] text-white flex items-center justify-center font-bold text-xs shadow-soft-sm">
-            {user?.name?.slice(0, 2).toUpperCase() || 'U'}
-          </div>
-          <div className="hidden md:block text-left">
-            <p className="text-xs font-semibold text-slate-800 leading-tight">{user?.name}</p>
-            <p className="text-[10px] font-medium text-slate-500 capitalize">{role}</p>
+        {/* User Avatar Circle matching reference */}
+        <div className="flex items-center gap-2 pl-1 border-l border-slate-200">
+          <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-blue-700 to-indigo-600 text-white flex items-center justify-center font-bold text-xs shadow-md border-2 border-white ring-2 ring-blue-500/20">
+            {user?.name?.slice(0, 2).toUpperCase() || 'AD'}
           </div>
         </div>
       </div>
