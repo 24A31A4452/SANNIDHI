@@ -31,6 +31,7 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { apiClient } from '../../services/api/client';
 import { formatNumber } from '../../utils/helpers';
+import campusBuildingImg from '../../assets/campus-building.jpg';
 
 export const AdminDashboard: React.FC = () => {
   const { user } = useAuth();
@@ -149,7 +150,7 @@ export const AdminDashboard: React.FC = () => {
         <div
           className="absolute inset-0 bg-cover bg-center md:bg-right"
           style={{
-            backgroundImage: `url('https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&w=1600&q=80')`,
+            backgroundImage: `url(${campusBuildingImg})`,
           }}
         />
 
