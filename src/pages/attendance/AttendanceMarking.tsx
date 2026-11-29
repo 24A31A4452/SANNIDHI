@@ -324,22 +324,55 @@ export const AttendanceMarking: React.FC = () => {
           </div>
 
           {/* Period */}
-          <div>
+          <div className="lg:col-span-2">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-              Period / Hour *
+              Period / Session Type *
             </label>
             <select
               value={selectedPeriod}
               onChange={(e) => setSelectedPeriod(Number(e.target.value))}
               className="w-full text-xs rounded-lg border border-slate-300 px-2.5 py-2 bg-white font-medium"
             >
-              {[1, 2, 3, 4, 5, 6, 7].map((p) => (
-                <option key={p} value={p}>
-                  Period {p}
-                </option>
-              ))}
+              <option value={0}>✓ Full Day Attendance (All Periods)</option>
+              <option value={1}>Period 1</option>
+              <option value={2}>Period 2</option>
+              <option value={3}>Period 3</option>
+              <option value={4}>Period 4</option>
+              <option value={5}>Period 5</option>
+              <option value={6}>Period 6</option>
+              <option value={7}>Period 7</option>
             </select>
           </div>
+        </div>
+
+        {/* Quick Period & Full Day Selection Tabs */}
+        <div className="mt-3 pt-3 border-t border-slate-100 flex items-center gap-1.5 flex-wrap">
+          <span className="text-[11px] font-bold text-slate-500 uppercase mr-1">Quick Select:</span>
+          <button
+            type="button"
+            onClick={() => setSelectedPeriod(0)}
+            className={`px-3 py-1 text-xs font-bold rounded-lg transition ${
+              selectedPeriod === 0
+                ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-400/30'
+                : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
+            }`}
+          >
+            ✓ Full Day Attendance
+          </button>
+          {[1, 2, 3, 4, 5, 6, 7].map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setSelectedPeriod(p)}
+              className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition ${
+                selectedPeriod === p
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              Period {p}
+            </button>
+          ))}
         </div>
       </Card>
 
@@ -350,8 +383,7 @@ export const AttendanceMarking: React.FC = () => {
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div>
               <span className="font-bold">Existing Attendance Session Detected:</span> Attendance for{' '}
-              <strong>{selectedSubject?.subjectCode}</strong> on <strong>{selectedDate}</strong> (Period{' '}
-              {selectedPeriod}) was already recorded by{' '}
+              <strong>{selectedSubject?.subjectCode}</strong> on <strong>{selectedDate}</strong> ({selectedPeriod === 0 ? 'Full Day Attendance' : `Period ${selectedPeriod}`}) was already recorded by{' '}
               <strong>
                 {existingRecord.markedByName} ({existingRecord.markedByRole})
               </strong>
@@ -566,9 +598,9 @@ export const AttendanceMarking: React.FC = () => {
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Date & Period:</span>
+              <span className="text-slate-400">Date & Session:</span>
               <span className="font-semibold text-slate-800">
-                {selectedDate} (Period {selectedPeriod})
+                {selectedDate} ({selectedPeriod === 0 ? 'Full Day Attendance' : `Period ${selectedPeriod}`})
               </span>
             </div>
             <div className="flex justify-between pt-2 border-t border-slate-200">
@@ -600,7 +632,7 @@ export const AttendanceMarking: React.FC = () => {
           </div>
           <h4 className="text-sm font-bold text-slate-900">Roll Call Successfully Recorded!</h4>
           <p className="text-xs text-slate-500 leading-relaxed">
-            Attendance for {selectedSubject?.subjectCode} (Period {selectedPeriod}) has been saved and student attendance statistics have been updated.
+            Attendance for {selectedSubject?.subjectCode} ({selectedPeriod === 0 ? 'Full Day Attendance' : `Period ${selectedPeriod}`}) has been saved and student attendance statistics have been updated.
           </p>
         </div>
       </Modal>

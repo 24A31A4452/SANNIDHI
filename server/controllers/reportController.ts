@@ -189,7 +189,7 @@ export const reportController = {
           date: r.date,
           day: dayName,
           period: Number(r.period),
-          periodLabel: `Period ${r.period}`,
+          periodLabel: Number(r.period) === 0 ? 'Full Day' : `Period ${r.period}`,
           subjectId: r.subject_id,
           subjectCode: r.subject_code,
           subjectName: r.subject_name,
@@ -207,10 +207,11 @@ export const reportController = {
         };
       });
 
-      // Period-wise comparison for bar chart (Period 1 to 7)
-      const periodMap: Record<number, { period: number; sessionsCount: number; present: number; absent: number }> = {};
+      // Period-wise comparison for bar chart (Full Day + Period 1 to 7)
+      const periodMap: Record<number, { period: number; label: string; sessionsCount: number; present: number; absent: number }> = {};
+      periodMap[0] = { period: 0, label: 'Full Day', sessionsCount: 0, present: 0, absent: 0 };
       for (let p = 1; p <= 7; p++) {
-        periodMap[p] = { period: p, sessionsCount: 0, present: 0, absent: 0 };
+        periodMap[p] = { period: p, label: `Period ${p}`, sessionsCount: 0, present: 0, absent: 0 };
       }
       records.forEach((r: any) => {
         const p = Number(r.period);
@@ -226,7 +227,7 @@ export const reportController = {
           const tot = pm.present + pm.absent;
           return {
             period: pm.period,
-            periodLabel: `Period ${pm.period}`,
+            periodLabel: pm.label,
             sessionsCount: pm.sessionsCount,
             presentCount: Math.round(pm.present / pm.sessionsCount),
             absentCount: Math.round(pm.absent / pm.sessionsCount),

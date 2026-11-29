@@ -191,7 +191,7 @@ export const AttendanceOverview: React.FC = () => {
                     <td className="py-3 px-4 font-medium text-slate-900">
                       <div>{formatDate(record.date)}</div>
                       <div className="text-[10px] text-blue-700 font-semibold uppercase">
-                        Period {record.period}
+                        {record.period === 0 ? 'Full Day Attendance' : `Period ${record.period}`}
                       </div>
                     </td>
                     <td className="py-3 px-4">
