@@ -1,249 +1,604 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
-  FileBarChart,
-  Download,
-  Printer,
-  Filter,
-  Search,
-  Calendar,
-  Building2,
   Users,
-  CheckCircle,
+  CalendarDays,
+  CheckCircle2,
   AlertTriangle,
-  ArrowUpRight,
   TrendingUp,
+  BarChart2,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Search,
+  Filter,
+  RotateCcw,
+  Eye,
+  Clock,
+  BookOpen,
+  GraduationCap,
+  Calendar,
+  Layers,
+  ChevronDown,
 } from 'lucide-react';
 import {
-  BarChart,
-  Bar,
+  ResponsiveContainer,
   LineChart,
   Line,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
   Legend,
 } from 'recharts';
-import { ReportType, DailyReportRow, StudentReportRow, SubjectReportRow } from '../../types/report';
+import {
+  AnalyticsResponse,
+  DayWiseRow,
+  PeriodWiseRow,
+  StudentWiseRow,
+  PeriodStudentEntry,
+  StudentAttendanceHistoryEntry,
+} from '../../types/report';
 import { Department } from '../../types/department';
 import { reportApi } from '../../services/api/reportApi';
 import { departmentApi } from '../../services/api/departmentApi';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
-import { exportToCSV, formatDate } from '../../utils/helpers';
+import { Modal } from '../../components/common/Modal';
+import { formatNumber, formatDate, exportToExcel, exportToPDF } from '../../utils/helpers';
 
 export const ReportsAndAnalytics: React.FC = () => {
-  const [reportType, setReportType] = useState<ReportType>('student');
-  const [departments, setDepartments] = useState<Department[]>([]);
+  // Navigation Section / Tab
+  const [activeTab, setActiveTab] = useState<'overview' | 'daywise' | 'periodwise' | 'studentwise'>('overview');
 
-  // Filters
-  const [selectedDept, setSelectedDept] = useState<string>('all');
-  const [selectedYear, setSelectedYear] = useState<string>('all');
-  const [selectedSection, setSelectedSection] = useState<string>('all');
+  // Filters State
+  const [academicYear, setAcademicYear] = useState<string>('all');
+  const [departmentId, setDepartmentId] = useState<string>('all');
+  const [year, setYear] = useState<string>('all');
+  const [section, setSection] = useState<string>('all');
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
+  const [specificDate, setSpecificDate] = useState<string>('');
+  const [period, setPeriod] = useState<string>('all');
+  const [subjectId, setSubjectId] = useState<string>('all');
   const [search, setSearch] = useState<string>('');
-  const [startDate, setStartDate] = useState<string>('2024-11-01');
-  const [endDate, setEndDate] = useState<string>('2024-11-30');
 
-  // Report Data
-  const [studentRows, setStudentRows] = useState<StudentReportRow[]>([]);
-  const [dailyRows, setDailyRows] = useState<DailyReportRow[]>([]);
-  const [subjectRows, setSubjectRows] = useState<SubjectReportRow[]>([]);
+  // Dropdown Master Data
+  const [departments, setDepartments] = useState<Department[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
+  // Analytics Response Data
+  const [analytics, setAnalytics] = useState<AnalyticsResponse>({
+    summary: {
+      totalStudents: 72,
+      totalPeriodsConducted: 14,
+      totalPresent: 958,
+      totalAbsent: 50,
+      overallAttendancePct: 95.0,
+    },
+    dayWise: [],
+    periodWise: [],
+    periodComparison: [],
+    subjectComparison: [],
+    studentWise: [],
+  });
+
+  // Modal inspection states
+  const [selectedPeriodRecord, setSelectedPeriodRecord] = useState<PeriodWiseRow | null>(null);
+  const [periodModalSearch, setPeriodModalSearch] = useState<string>('');
+  const [selectedStudentReport, setSelectedStudentReport] = useState<StudentWiseRow | null>(null);
+  const [studentModalSearch, setStudentModalSearch] = useState<string>('');
+  const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
+
+  // Load Departments for dropdowns
   useEffect(() => {
-    departmentApi.getAll().then(setDepartments);
+    departmentApi.getAll().then(setDepartments).catch(() => {});
   }, []);
 
-  const loadReportData = async () => {
+  // Fetch Analytics matching all active filters
+  const fetchAnalytics = async () => {
     setLoading(true);
     try {
-      const filter = {
-        reportType,
-        departmentId: selectedDept !== 'all' ? selectedDept : undefined,
-        year: selectedYear !== 'all' ? Number(selectedYear) : undefined,
-        section: selectedSection !== 'all' ? selectedSection : undefined,
-        searchQuery: search.trim() || undefined,
-        startDate,
-        endDate,
-      };
-
-      if (reportType === 'student' || reportType === 'class') {
-        const data = await reportApi.getStudentReport(filter);
-        setStudentRows(data);
-      } else if (reportType === 'daily' || reportType === 'period' || reportType === 'monthly') {
-        const data = await reportApi.getDailyReport(filter);
-        setDailyRows(data);
-      } else if (reportType === 'subject') {
-        const data = await reportApi.getSubjectReport(filter);
-        setSubjectRows(data);
+      const data = await reportApi.getAnalytics({
+        academicYear: academicYear !== 'all' ? academicYear : undefined,
+        departmentId: departmentId !== 'all' ? departmentId : undefined,
+        year: year !== 'all' ? Number(year) : undefined,
+        section: section !== 'all' ? section : undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        specificDate: specificDate || undefined,
+        period: period !== 'all' ? Number(period) : undefined,
+        subjectId: subjectId !== 'all' ? subjectId : undefined,
+        search: search.trim() || undefined,
+      });
+      if (data) {
+        setAnalytics(data);
       }
+    } catch (err) {
+      console.warn('Analytics fetch error:', err);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadReportData();
-  }, [reportType, selectedDept, selectedYear, selectedSection, search, startDate, endDate]);
+    fetchAnalytics();
+  }, [academicYear, departmentId, year, section, startDate, endDate, specificDate, period, subjectId, search]);
 
-  const handleExportCSV = () => {
-    if (reportType === 'student' || reportType === 'class') {
-      const rows = studentRows.map((r) => ({
-        'Roll Number': r.rollNumber,
-        'Student Name': r.studentName,
-        'Department': r.department,
-        'Year & Section': `Yr ${r.year} - ${r.section}`,
-        'Classes Attended': r.attendedClasses,
-        'Classes Absent': r.absentClasses,
-        'Total Sessions': r.totalClasses,
-        'Attendance %': `${r.attendancePercentage}%`,
-        'Compliance Standing': r.statusCategory,
-      }));
-      exportToCSV(`SANNIDHI _Student_Attendance_Report_${reportType}`, rows);
-    } else if (reportType === 'daily' || reportType === 'period' || reportType === 'monthly') {
-      const rows = dailyRows.map((r) => ({
-        'Date': r.date,
-        'Department': r.department,
-        'Year & Section': `Yr ${r.year} - ${r.section}`,
-        'Total Periods': r.totalPeriods,
-        'Average Present': r.avgPresent,
-        'Average Absent': r.avgAbsent,
-        'Attendance Rate': `${r.attendanceRate}%`,
-      }));
-      exportToCSV(`SANNIDHI _Daily_Attendance_Report`, rows);
-    } else {
-      const rows = subjectRows.map((r) => ({
-        'Course Code': r.subjectCode,
-        'Course Name': r.subjectName,
-        'Department': r.department,
-        'Faculty Instructor': r.facultyName,
-        'Sessions Held': r.totalSessionsConducted,
-        'Turnout %': `${r.overallAttendancePercentage}%`,
-      }));
-      exportToCSV(`SANNIDHI _Subject_Attendance_Report`, rows);
-    }
+  const handleResetFilters = () => {
+    setAcademicYear('all');
+    setDepartmentId('all');
+    setYear('all');
+    setSection('all');
+    setStartDate('');
+    setEndDate('');
+    setSpecificDate('');
+    setPeriod('all');
+    setSubjectId('all');
+    setSearch('');
   };
 
-  const handlePrint = () => {
-    window.print();
+  // Filtered period student list in modal
+  const filteredModalEntries = useMemo(() => {
+    if (!selectedPeriodRecord?.entries) return [];
+    if (!periodModalSearch.trim()) return selectedPeriodRecord.entries;
+    const q = periodModalSearch.toLowerCase();
+    return selectedPeriodRecord.entries.filter(
+      (e) => e.studentName.toLowerCase().includes(q) || e.rollNumber.toLowerCase().includes(q)
+    );
+  }, [selectedPeriodRecord, periodModalSearch]);
+
+  // Filtered student history entries in modal
+  const filteredStudentHistory = useMemo(() => {
+    if (!selectedStudentReport?.history) return [];
+    if (!studentModalSearch.trim()) return selectedStudentReport.history;
+    const q = studentModalSearch.toLowerCase();
+    return selectedStudentReport.history.filter(
+      (h) =>
+        h.subjectCode.toLowerCase().includes(q) ||
+        h.subjectName.toLowerCase().includes(q) ||
+        h.facultyName.toLowerCase().includes(q) ||
+        h.date.includes(q)
+    );
+  }, [selectedStudentReport, studentModalSearch]);
+
+  // ---------------- EXPORT HANDLERS (Requirement 7) ---------------- //
+
+  // 1. Daily Attendance Report Export
+  const handleExportDailyExcel = () => {
+    const rows = analytics.dayWise.map((d) => ({
+      Date: d.date,
+      Day: d.day,
+      'Total Students': d.totalStudents,
+      'Present Students': d.presentStudents,
+      'Absent Students': d.absentStudents,
+      'Total Periods': d.totalPeriods,
+      'Daily Attendance %': `${d.attendancePct}%`,
+      Department: d.department,
+      Class: `Year ${d.year} - Sec ${d.section}`,
+    }));
+    exportToExcel('SANNIDHI_Daily_Attendance_Report', rows);
   };
 
-  // Pie chart data for student compliance
-  const safeCount = studentRows.filter((r) => r.statusCategory === 'Normal').length;
-  const warningCount = studentRows.filter((r) => r.statusCategory === 'Shortage Warning').length;
-  const criticalCount = studentRows.filter((r) => r.statusCategory === 'Critical Shortage').length;
+  const handleExportDailyPDF = () => {
+    const headers = ['Date', 'Day', 'Total Students', 'Present', 'Absent', 'Periods', 'Daily %', 'Department'];
+    const rows = analytics.dayWise.map((d) => [
+      d.date,
+      d.day,
+      d.totalStudents,
+      d.presentStudents,
+      d.absentStudents,
+      d.totalPeriods,
+      `${d.attendancePct}%`,
+      d.department,
+    ]);
+    exportToPDF('Daily Attendance Analytics Report', 'Day-wise institutional attendance records', headers, rows, {
+      'Academic Year': academicYear !== 'all' ? academicYear : 'All',
+      Department: departmentId !== 'all' ? departmentId : 'All Departments',
+      Generated: new Date().toLocaleDateString('en-IN'),
+    });
+  };
 
-  const compliancePieData = [
-    { name: 'Compliant (>=75%)', value: safeCount || 10, color: '#10B981' },
-    { name: 'Warning (65-74%)', value: warningCount || 3, color: '#F59E0B' },
-    { name: 'Shortage (<65%)', value: criticalCount || 2, color: '#EF4444' },
-  ];
+  // 2. Period-wise Attendance Report Export
+  const handleExportPeriodExcel = () => {
+    const rows = analytics.periodWise.map((p) => ({
+      Date: p.date,
+      Day: p.day,
+      Period: `Period ${p.period}`,
+      'Subject Code': p.subjectCode,
+      'Subject Name': p.subjectName,
+      'Faculty Instructor': p.facultyName,
+      'Total Students': p.totalStudents,
+      'Present Count': p.presentCount,
+      'Absent Count': p.absentCount,
+      'Attendance %': `${p.attendancePct}%`,
+      Class: `Yr ${p.year} - Sec ${p.section}`,
+    }));
+    exportToExcel('SANNIDHI_Period_Attendance_Report', rows);
+  };
+
+  const handleExportPeriodPDF = () => {
+    const headers = ['Date', 'Period', 'Course Code', 'Subject Name', 'Faculty', 'Present', 'Absent', 'Turnout %'];
+    const rows = analytics.periodWise.map((p) => [
+      p.date,
+      `P${p.period}`,
+      p.subjectCode,
+      p.subjectName,
+      p.facultyName,
+      p.presentCount,
+      p.absentCount,
+      `${p.attendancePct}%`,
+    ]);
+    exportToPDF('Period-wise Attendance Analytics Report', 'Session-level attendance breakdown', headers, rows, {
+      Department: departmentId !== 'all' ? departmentId : 'All Departments',
+      'Total Sessions': analytics.periodWise.length.toString(),
+      Generated: new Date().toLocaleDateString('en-IN'),
+    });
+  };
+
+  // 3. Student-wise Attendance Report Export
+  const handleExportStudentExcel = () => {
+    const rows = analytics.studentWise.map((s) => ({
+      'Roll Number': s.rollNumber,
+      'Student Name': s.studentName,
+      Department: s.department,
+      'Academic Year': s.academicYear,
+      'Class & Section': `Year ${s.year} - Sec ${s.section}`,
+      'Total Periods Conducted': s.totalConducted,
+      'Present Periods': s.presentPeriods,
+      'Absent Periods': s.absentPeriods,
+      'Overall Attendance %': `${s.attendancePct}%`,
+      Standing: s.attendancePct >= 75 ? 'Satisfactory' : s.attendancePct >= 65 ? 'Shortage Alert' : 'Critical Shortage',
+    }));
+    exportToExcel('SANNIDHI_Student_Attendance_Report', rows);
+  };
+
+  const handleExportStudentPDF = () => {
+    const headers = ['Roll No', 'Student Name', 'Department', 'Conducted', 'Present', 'Absent', 'Overall %', 'Status'];
+    const rows = analytics.studentWise.map((s) => [
+      s.rollNumber,
+      s.studentName,
+      s.department,
+      s.totalConducted,
+      s.presentPeriods,
+      s.absentPeriods,
+      `${s.attendancePct}%`,
+      s.attendancePct >= 75 ? 'Satisfactory' : s.attendancePct >= 65 ? 'Shortage Warning' : 'Critical Shortage',
+    ]);
+    exportToPDF('Student-wise Attendance Report', 'Individual student cumulative attendance standing', headers, rows, {
+      'Total Students': analytics.studentWise.length.toString(),
+      Department: departmentId !== 'all' ? departmentId : 'All Departments',
+      Generated: new Date().toLocaleDateString('en-IN'),
+    });
+  };
+
+  // 4. Monthly Attendance Summary Export
+  const handleExportMonthlyExcel = () => {
+    // Group dayWise rows by Month
+    const monthMap: Record<string, { month: string; days: number; totalStudents: number; totalPresent: number; totalAbsent: number }> = {};
+    analytics.dayWise.forEach((d) => {
+      const monthKey = d.date.slice(0, 7); // YYYY-MM
+      if (!monthMap[monthKey]) {
+        const dObj = new Date(d.date);
+        const mName = dObj.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+        monthMap[monthKey] = { month: mName, days: 0, totalStudents: d.totalStudents, totalPresent: 0, totalAbsent: 0 };
+      }
+      monthMap[monthKey].days += 1;
+      monthMap[monthKey].totalPresent += d.presentStudents;
+      monthMap[monthKey].totalAbsent += d.absentStudents;
+    });
+
+    const rows = Object.values(monthMap).map((m) => {
+      const tot = m.totalPresent + m.totalAbsent;
+      const pct = tot > 0 ? Number(((m.totalPresent / tot) * 100).toFixed(1)) : 0;
+      return {
+        Month: m.month,
+        'Working Days': m.days,
+        'Average Present': Math.round(m.totalPresent / m.days),
+        'Average Absent': Math.round(m.totalAbsent / m.days),
+        'Monthly Attendance %': `${pct}%`,
+      };
+    });
+    exportToExcel('SANNIDHI_Monthly_Attendance_Summary', rows);
+  };
+
+  const handleExportMonthlyPDF = () => {
+    const monthMap: Record<string, { month: string; days: number; totalStudents: number; totalPresent: number; totalAbsent: number }> = {};
+    analytics.dayWise.forEach((d) => {
+      const monthKey = d.date.slice(0, 7);
+      if (!monthMap[monthKey]) {
+        const dObj = new Date(d.date);
+        const mName = dObj.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+        monthMap[monthKey] = { month: mName, days: 0, totalStudents: d.totalStudents, totalPresent: 0, totalAbsent: 0 };
+      }
+      monthMap[monthKey].days += 1;
+      monthMap[monthKey].totalPresent += d.presentStudents;
+      monthMap[monthKey].totalAbsent += d.absentStudents;
+    });
+
+    const headers = ['Month', 'Working Days Recorded', 'Average Present', 'Average Absent', 'Monthly %'];
+    const rows = Object.values(monthMap).map((m) => {
+      const tot = m.totalPresent + m.totalAbsent;
+      const pct = tot > 0 ? Number(((m.totalPresent / tot) * 100).toFixed(1)) : 0;
+      return [m.month, m.days, Math.round(m.totalPresent / m.days), Math.round(m.totalAbsent / m.days), `${pct}%`];
+    });
+
+    exportToPDF('Monthly Attendance Summary', 'Consolidated monthly attendance overview', headers, rows, {
+      Department: departmentId !== 'all' ? departmentId : 'All Departments',
+      Generated: new Date().toLocaleDateString('en-IN'),
+    });
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-slate-200 no-print">
+    <div className="space-y-6 pb-12">
+      {/* 1. Header & Institutional Branding */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
-          <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
-            Institutional Reports & Analytics Engine
-          </h1>
-          <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-            Generate statutory audit reports, shortage alert rosters, and departmental analytics.
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight">
+              Attendance Analytics & Reports
+            </h1>
+            <Badge variant="primary" className="text-xs font-bold px-2.5 py-0.5 uppercase tracking-wider">
+              SANNIDHI Live
+            </Badge>
+          </div>
+          <p className="text-sm text-slate-500 mt-1">
+            Day-wise, period-wise, and student-level institutional attendance analytics for Pragati Engineering College.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handlePrint}
-            leftIcon={<Printer className="w-4 h-4" />}
-          >
-            Print / PDF
-          </Button>
+
+        {/* Global Export Menu (Requirement 7) */}
+        <div className="relative">
           <Button
             variant="primary"
-            size="sm"
-            onClick={handleExportCSV}
+            size="md"
             leftIcon={<Download className="w-4 h-4" />}
+            rightIcon={<ChevronDown className="w-4 h-4" />}
+            onClick={() => setExportMenuOpen(!exportMenuOpen)}
+            className="shadow-sm font-semibold"
           >
-            Export to CSV
+            Export Reports
           </Button>
+
+          {exportMenuOpen && (
+            <div
+              className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-100 py-2 z-50 animate-fadeIn"
+              onMouseLeave={() => setExportMenuOpen(false)}
+            >
+              <div className="px-4 py-2 border-b border-slate-100 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                Download Official Reports (PDF / Excel)
+              </div>
+
+              {/* 1. Daily Report */}
+              <div className="px-3 py-1.5 hover:bg-slate-50">
+                <p className="text-xs font-bold text-slate-800">1. Daily Attendance Report</p>
+                <div className="flex items-center gap-2 mt-1">
+                  <button
+                    onClick={() => {
+                      handleExportDailyPDF();
+                      setExportMenuOpen(false);
+                    }}
+                    className="flex items-center gap-1 text-[11px] font-medium text-rose-600 hover:text-rose-700 bg-rose-50 px-2 py-1 rounded"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> PDF
+                  </button>
+                  <button
+                    onClick={() => {
+                      handleExportDailyExcel();
+                      setExportMenuOpen(false);
+                    }}
+                    className="flex items-center gap-1 text-[11px] font-medium text-emerald-600 hover:text-emerald-700 bg-emerald-50 px-2 py-1 rounded"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
+                  </button>
+                </div>
+              </div>
+
+              {/* 2. Period-wise Report */}
+              <div className="px-3 py-1.5 hover:bg-slate-50 border-t border-slate-50">
+                <p className="text-xs font-bold text-slate-800">2. Period-wise Report</p>
+                <div className="flex items-center gap-2 mt-1">
+                  <button
+                    onClick={() => {
+                      handleExportPeriodPDF();
+                      setExportMenuOpen(false);
+                    }}
+                    className="flex items-center gap-1 text-[11px] font-medium text-rose-600 hover:text-rose-700 bg-rose-50 px-2 py-1 rounded"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> PDF
+                  </button>
+                  <button
+                    onClick={() => {
+                      handleExportPeriodExcel();
+                      setExportMenuOpen(false);
+                    }}
+                    className="flex items-center gap-1 text-[11px] font-medium text-emerald-600 hover:text-emerald-700 bg-emerald-50 px-2 py-1 rounded"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
+                  </button>
+                </div>
+              </div>
+
+              {/* 3. Student-wise Report */}
+              <div className="px-3 py-1.5 hover:bg-slate-50 border-t border-slate-50">
+                <p className="text-xs font-bold text-slate-800">3. Student-wise Report</p>
+                <div className="flex items-center gap-2 mt-1">
+                  <button
+                    onClick={() => {
+                      handleExportStudentPDF();
+                      setExportMenuOpen(false);
+                    }}
+                    className="flex items-center gap-1 text-[11px] font-medium text-rose-600 hover:text-rose-700 bg-rose-50 px-2 py-1 rounded"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> PDF
+                  </button>
+                  <button
+                    onClick={() => {
+                      handleExportStudentExcel();
+                      setExportMenuOpen(false);
+                    }}
+                    className="flex items-center gap-1 text-[11px] font-medium text-emerald-600 hover:text-emerald-700 bg-emerald-50 px-2 py-1 rounded"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
+                  </button>
+                </div>
+              </div>
+
+              {/* 4. Monthly Summary */}
+              <div className="px-3 py-1.5 hover:bg-slate-50 border-t border-slate-50">
+                <p className="text-xs font-bold text-slate-800">4. Monthly Summary</p>
+                <div className="flex items-center gap-2 mt-1">
+                  <button
+                    onClick={() => {
+                      handleExportMonthlyPDF();
+                      setExportMenuOpen(false);
+                    }}
+                    className="flex items-center gap-1 text-[11px] font-medium text-rose-600 hover:text-rose-700 bg-rose-50 px-2 py-1 rounded"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> PDF
+                  </button>
+                  <button
+                    onClick={() => {
+                      handleExportMonthlyExcel();
+                      setExportMenuOpen(false);
+                    }}
+                    className="flex items-center gap-1 text-[11px] font-medium text-emerald-600 hover:text-emerald-700 bg-emerald-50 px-2 py-1 rounded"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Print-only Formal Header */}
-      <div className="hidden print-only mb-6 border-b-2 border-slate-900 pb-4">
-        <h2 className="text-xl font-bold text-slate-900 uppercase">
-          National Institute of Engineering & Technology
-        </h2>
-        <p className="text-xs text-slate-600">
-          Official Attendance Audit Report • Academic Session 2024-2025
-        </p>
-        <p className="text-[11px] text-slate-500 mt-1">Generated: {new Date().toLocaleString()}</p>
+      {/* 2. Top Summary KPI Cards (Requirement 5) */}
+      {/* "At the top, display only these summary cards: Total Students, Total Periods Conducted, Total Present, Total Absent, Overall Attendance Percentage" */}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5 md:gap-4">
+        {/* Card 1: Total Students */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-soft-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Students</p>
+            <h3 className="text-2xl font-extrabold text-slate-900 mt-1">
+              {formatNumber(analytics.summary.totalStudents)}
+            </h3>
+          </div>
+          <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+            <Users className="w-6 h-6" />
+          </div>
+        </div>
+
+        {/* Card 2: Total Periods Conducted */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-soft-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Periods Conducted</p>
+            <h3 className="text-2xl font-extrabold text-slate-900 mt-1">
+              {formatNumber(analytics.summary.totalPeriodsConducted)}
+            </h3>
+          </div>
+          <div className="w-11 h-11 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+            <Clock className="w-6 h-6" />
+          </div>
+        </div>
+
+        {/* Card 3: Total Present */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-soft-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Present</p>
+            <h3 className="text-2xl font-extrabold text-emerald-600 mt-1">
+              {formatNumber(analytics.summary.totalPresent)}
+            </h3>
+          </div>
+          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <CheckCircle2 className="w-6 h-6" />
+          </div>
+        </div>
+
+        {/* Card 4: Total Absent */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-soft-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Absent</p>
+            <h3 className="text-2xl font-extrabold text-rose-600 mt-1">
+              {formatNumber(analytics.summary.totalAbsent)}
+            </h3>
+          </div>
+          <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+        </div>
+
+        {/* Card 5: Overall Attendance Percentage */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-soft-sm flex items-center justify-between col-span-2 md:col-span-1">
+          <div>
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Overall Attendance</p>
+            <h3 className="text-2xl font-extrabold text-slate-900 mt-1">
+              {analytics.summary.overallAttendancePct}%
+            </h3>
+          </div>
+          <div className="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20">
+            <TrendingUp className="w-6 h-6" />
+          </div>
+        </div>
       </div>
 
-      {/* Report Type Selector Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto pb-1 no-print">
-        {[
-          { id: 'student', label: 'Student-Wise Report' },
-          { id: 'daily', label: 'Daily Session Report' },
-          { id: 'subject', label: 'Subject-Wise Report' },
-          { id: 'class', label: 'Class & Cohort Report' },
-          { id: 'period', label: 'Period-Wise Audit' },
-          { id: 'monthly', label: 'Monthly Summary' },
-        ].map((tab) => (
+      {/* 3. Global Filters Bar (Requirement 6) */}
+      {/* Academic year, Department, Class / Section, Date range, Specific date, Period number, Subject, Search */}
+      <Card className="p-4 md:p-5 bg-white border-slate-100 shadow-soft-sm">
+        <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2">
+            <Filter className="w-4 h-4 text-blue-600" />
+            <h2 className="text-sm font-bold text-slate-900">Analytics Filters & Search</h2>
+          </div>
           <button
-            key={tab.id}
-            onClick={() => setReportType(tab.id as ReportType)}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-t-lg transition whitespace-nowrap border-b-2 ${reportType === tab.id
-                ? 'border-blue-600 text-blue-900 bg-blue-50/50'
-                : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
-              }`}
+            onClick={handleResetFilters}
+            className="flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 transition"
           >
-            {tab.label}
+            <RotateCcw className="w-3.5 h-3.5" /> Reset Filters
           </button>
-        ))}
-      </div>
+        </div>
 
-      {/* Filter Toolbar */}
-      <Card padding="sm" className="bg-white no-print">
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
-          <div className="relative">
-            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search keyword..."
-              className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-blue-600"
-            />
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+          {/* 1. Academic Year */}
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Academic Year</label>
+            <select
+              value={academicYear}
+              onChange={(e) => setAcademicYear(e.target.value)}
+              className="w-full text-xs font-medium border border-slate-200 rounded-xl px-2.5 py-2 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="all">All Years</option>
+              <option value="2026-2027">2026-2027</option>
+              <option value="2024-2025">2024-2025</option>
+            </select>
           </div>
 
+          {/* 2. Department */}
           <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Department</label>
             <select
-              value={selectedDept}
-              onChange={(e) => setSelectedDept(e.target.value)}
-              className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
+              value={departmentId}
+              onChange={(e) => setDepartmentId(e.target.value)}
+              className="w-full text-xs font-medium border border-slate-200 rounded-xl px-2.5 py-2 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="all">All Departments</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.code} - {d.name}
+              {departments.map((dept) => (
+                <option key={dept.id} value={dept.id}>
+                  {dept.code || dept.name}
                 </option>
               ))}
             </select>
           </div>
 
+          {/* 3. Class (Year) */}
           <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Class (Year)</label>
             <select
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(e.target.value)}
-              className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
+              value={year}
+              onChange={(e) => setYear(e.target.value)}
+              className="w-full text-xs font-medium border border-slate-200 rounded-xl px-2.5 py-2 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="all">All Years</option>
               <option value="1">Year 1</option>
@@ -253,237 +608,803 @@ export const ReportsAndAnalytics: React.FC = () => {
             </select>
           </div>
 
+          {/* 4. Section */}
           <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Section</label>
+            <select
+              value={section}
+              onChange={(e) => setSection(e.target.value)}
+              className="w-full text-xs font-medium border border-slate-200 rounded-xl px-2.5 py-2 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="all">All Sections</option>
+              <option value="A">Section A</option>
+              <option value="B">Section B</option>
+              <option value="C">Section C</option>
+            </select>
+          </div>
+
+          {/* 5. Period Number */}
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Period</label>
+            <select
+              value={period}
+              onChange={(e) => setPeriod(e.target.value)}
+              className="w-full text-xs font-medium border border-slate-200 rounded-xl px-2.5 py-2 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="all">All Periods</option>
+              <option value="1">Period 1</option>
+              <option value="2">Period 2</option>
+              <option value="3">Period 3</option>
+              <option value="4">Period 4</option>
+              <option value="5">Period 5</option>
+              <option value="6">Period 6</option>
+              <option value="7">Period 7</option>
+            </select>
+          </div>
+
+          {/* 6. Subject */}
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Subject</label>
+            <select
+              value={subjectId}
+              onChange={(e) => setSubjectId(e.target.value)}
+              className="w-full text-xs font-medium border border-slate-200 rounded-xl px-2.5 py-2 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="all">All Subjects</option>
+              <option value="DS301">DS301 (Data Analytics)</option>
+              <option value="DS302">DS302 (Machine Learning)</option>
+              <option value="DS303">DS303 (Big Data)</option>
+              <option value="DS304">DS304 (Neural Networks)</option>
+            </select>
+          </div>
+
+          {/* 7. Specific Date Picker */}
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Specific Date</label>
             <input
               type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
-              title="From Date"
+              value={specificDate}
+              onChange={(e) => setSpecificDate(e.target.value)}
+              className="w-full text-xs font-medium border border-slate-200 rounded-xl px-2.5 py-2 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
 
+          {/* 8. Search Roll or Name */}
           <div>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
-              title="To Date"
-            />
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Search Student</label>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-3" />
+              <input
+                type="text"
+                placeholder="Roll / Name..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full text-xs font-medium border border-slate-200 rounded-xl pl-8 pr-2.5 py-2 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
           </div>
         </div>
       </Card>
 
-      {/* Visual Analytics Summary for Reports */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 no-print">
-        {/* Compliance Distribution Pie */}
-        <Card
-          title="Attendance Compliance Breakdown"
-          subtitle="Proportion of students meeting the mandatory 75% requirement"
+      {/* 4. Navigation Section Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto pb-1">
+        <button
+          onClick={() => setActiveTab('overview')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-t-xl transition ${
+            activeTab === 'overview'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
         >
-          <div className="h-56 w-full flex items-center justify-center">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={compliancePieData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={50}
-                  outerRadius={75}
-                  paddingAngle={4}
-                  dataKey="value"
-                >
-                  {compliancePieData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  formatter={(value: any, name: string) => [`${value} Students`, name]}
-                  contentStyle={{
-                    backgroundColor: '#0F172A',
-                    borderRadius: '8px',
-                    color: '#fff',
-                    fontSize: '12px',
-                  }}
-                />
-                <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
+          <Layers className="w-4 h-4" />
+          <span>Simple Dashboard Analytics</span>
+        </button>
 
-        {/* Statistical Summary KPI Banner */}
-        <Card
-          className="lg:col-span-2"
-          title="Executive Audit Insights"
-          subtitle="Institutional benchmarks and critical shortage alerts"
+        <button
+          onClick={() => setActiveTab('daywise')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-t-xl transition ${
+            activeTab === 'daywise'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
         >
-          <div className="grid grid-cols-3 gap-4 pt-2">
-            <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-200 text-center">
-              <span className="text-[10px] font-bold uppercase text-emerald-700 tracking-wider">
-                Good Standing
-              </span>
-              <p className="text-2xl font-bold text-emerald-900 mt-1">{safeCount || 12}</p>
-              <p className="text-[10px] text-emerald-600 mt-0.5">Eligible for examinations</p>
-            </div>
+          <CalendarDays className="w-4 h-4" />
+          <span>2. Day-wise Attendance Analytics</span>
+        </button>
 
-            <div className="p-3.5 bg-amber-50 rounded-xl border border-amber-200 text-center">
-              <span className="text-[10px] font-bold uppercase text-amber-700 tracking-wider">
-                Warning Threshold
-              </span>
-              <p className="text-2xl font-bold text-amber-900 mt-1">{warningCount || 2}</p>
-              <p className="text-[10px] text-amber-600 mt-0.5">Notice issued to parents</p>
-            </div>
+        <button
+          onClick={() => setActiveTab('periodwise')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-t-xl transition ${
+            activeTab === 'periodwise'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <Clock className="w-4 h-4" />
+          <span>3. Period-wise Attendance Analytics</span>
+        </button>
 
-            <div className="p-3.5 bg-rose-50 rounded-xl border border-rose-200 text-center">
-              <span className="text-[10px] font-bold uppercase text-rose-700 tracking-wider">
-                Critical Shortage
-              </span>
-              <p className="text-2xl font-bold text-rose-900 mt-1">{criticalCount || 1}</p>
-              <p className="text-[10px] text-rose-600 mt-0.5">Below 65% attendance</p>
-            </div>
-          </div>
-
-          <div className="mt-4 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
-            <strong>Calculation Rules Applied (Phase 11):</strong> Roll calls are evaluated using the institutional formula with +0.8 bonus points per verified lecture and -2.5 penalty points per unexcused absence, bounded strictly between 0.0% and 100.0%.
-          </div>
-        </Card>
+        <button
+          onClick={() => setActiveTab('studentwise')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-t-xl transition ${
+            activeTab === 'studentwise'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <GraduationCap className="w-4 h-4" />
+          <span>4. Student-wise Attendance Reports</span>
+        </button>
       </div>
 
-      {/* Main Report Table */}
-      <Card padding="none" className="overflow-hidden bg-white shadow-soft">
-        <div className="overflow-x-auto">
-          {reportType === 'student' || reportType === 'class' ? (
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold uppercase tracking-wider text-[11px]">
-                  <th className="py-3 px-4">Roll Number</th>
-                  <th className="py-3 px-4">Student Name</th>
-                  <th className="py-3 px-4">Department</th>
-                  <th className="py-3 px-4">Year/Sec</th>
-                  <th className="py-3 px-4 text-center">Classes Attended</th>
-                  <th className="py-3 px-4 text-center">Classes Absent</th>
-                  <th className="py-3 px-4 text-center">Overall %</th>
-                  <th className="py-3 px-4 text-center">Standing Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {studentRows.map((row) => (
-                  <tr key={row.rollNumber} className="hover:bg-slate-50 transition">
-                    <td className="py-3 px-4 font-mono font-bold text-blue-900">{row.rollNumber}</td>
-                    <td className="py-3 px-4 font-semibold text-slate-900">{row.studentName}</td>
-                    <td className="py-3 px-4 text-slate-600">{row.department}</td>
-                    <td className="py-3 px-4 text-slate-600">
-                      Yr {row.year} - {row.section}
-                    </td>
-                    <td className="py-3 px-4 text-center font-bold text-emerald-700">
-                      {row.attendedClasses}
-                    </td>
-                    <td className="py-3 px-4 text-center font-bold text-rose-700">
-                      {row.absentClasses}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span className="font-bold text-slate-900">{row.attendancePercentage}%</span>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <Badge
-                        variant={
-                          row.statusCategory === 'Normal'
-                            ? 'success'
-                            : row.statusCategory === 'Shortage Warning'
-                              ? 'warning'
-                              : 'danger'
-                        }
-                        size="sm"
-                        dot
-                      >
-                        {row.statusCategory}
-                      </Badge>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : reportType === 'daily' || reportType === 'period' || reportType === 'monthly' ? (
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold uppercase tracking-wider text-[11px]">
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4">Department</th>
-                  <th className="py-3 px-4">Cohort</th>
-                  <th className="py-3 px-4 text-center">Periods Held</th>
-                  <th className="py-3 px-4 text-center">Average Present</th>
-                  <th className="py-3 px-4 text-center">Average Absent</th>
-                  <th className="py-3 px-4 text-center">Daily Attendance Rate</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {dailyRows.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50 transition">
-                    <td className="py-3 px-4 font-medium text-slate-900">{formatDate(row.date)}</td>
-                    <td className="py-3 px-4 text-slate-600">{row.department}</td>
-                    <td className="py-3 px-4 text-slate-600">
-                      Yr {row.year} - {row.section}
-                    </td>
-                    <td className="py-3 px-4 text-center font-mono font-bold text-blue-900">
-                      {row.totalPeriods}
-                    </td>
-                    <td className="py-3 px-4 text-center font-bold text-emerald-700">
-                      {row.avgPresent}
-                    </td>
-                    <td className="py-3 px-4 text-center font-bold text-rose-700">
-                      {row.avgAbsent}
-                    </td>
-                    <td className="py-3 px-4 text-center font-bold text-slate-900">
-                      <Badge
-                        variant={row.attendanceRate >= 75 ? 'success' : 'warning'}
-                        size="sm"
-                      >
-                        {row.attendanceRate}%
-                      </Badge>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold uppercase tracking-wider text-[11px]">
-                  <th className="py-3 px-4">Subject Code</th>
-                  <th className="py-3 px-4">Course Name</th>
-                  <th className="py-3 px-4">Department</th>
-                  <th className="py-3 px-4">Instructor</th>
-                  <th className="py-3 px-4 text-center">Sessions Conducted</th>
-                  <th className="py-3 px-4 text-center">Turnout Rate</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {subjectRows.map((row) => (
-                  <tr key={row.subjectCode} className="hover:bg-slate-50 transition">
-                    <td className="py-3 px-4 font-mono font-bold text-blue-900">{row.subjectCode}</td>
-                    <td className="py-3 px-4 font-semibold text-slate-900">{row.subjectName}</td>
-                    <td className="py-3 px-4 text-slate-600">{row.department}</td>
-                    <td className="py-3 px-4 text-slate-700">{row.facultyName}</td>
-                    <td className="py-3 px-4 text-center font-bold text-blue-900">
-                      {row.totalSessionsConducted}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <Badge
-                        variant={row.overallAttendancePercentage >= 75 ? 'success' : 'warning'}
-                        size="sm"
-                      >
-                        {row.overallAttendancePercentage}%
-                      </Badge>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+      {/* ---------------- SECTION 5: SIMPLE DASHBOARD ANALYTICS ---------------- */}
+      {activeTab === 'overview' && (
+        <div className="space-y-6">
+          {/* Below the cards: Day-wise trend line chart & Period-wise comparison bar chart */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {/* Day-wise attendance trend */}
+            <Card className="p-5 bg-white border-slate-100 shadow-soft-sm">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-blue-600" />
+                  <h3 className="text-sm font-bold text-slate-900">Day-wise Attendance Trend</h3>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-500">Daily % over time</span>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart
+                    data={analytics.dayWise.slice(0, 10).reverse()}
+                    margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis domain={[60, 100]} tick={{ fontSize: 11, fill: '#64748B' }} tickFormatter={(v) => `${v}%`} />
+                    <Tooltip
+                      formatter={(val: any) => [`${val}%`, 'Daily Attendance']}
+                      labelFormatter={(l) => `Date: ${l}`}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="attendancePct"
+                      name="Attendance %"
+                      stroke="#2563EB"
+                      strokeWidth={2.5}
+                      dot={{ r: 4, fill: '#2563EB' }}
+                      activeDot={{ r: 6 }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+
+            {/* Period-wise attendance comparison */}
+            <Card className="p-5 bg-white border-slate-100 shadow-soft-sm">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <BarChart2 className="w-4 h-4 text-purple-600" />
+                  <h3 className="text-sm font-bold text-slate-900">Period-wise Attendance Comparison</h3>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-500">Turnout by Period</span>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={analytics.periodComparison} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                    <XAxis dataKey="periodLabel" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis domain={[60, 100]} tick={{ fontSize: 11, fill: '#64748B' }} tickFormatter={(v) => `${v}%`} />
+                    <Tooltip formatter={(val: any) => [`${val}%`, 'Period Turnout']} />
+                    <Bar dataKey="attendancePct" name="Attendance %" fill="#8B5CF6" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          </div>
+
+          {/* Daily attendance summary & Period-wise breakdown */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {/* Daily Attendance Summary */}
+            <Card className="p-5 bg-white border-slate-100 shadow-soft-sm flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-bold text-slate-900">Daily Attendance Summary</h3>
+                  <button
+                    onClick={() => setActiveTab('daywise')}
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-700"
+                  >
+                    View All Days →
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-slate-500 font-semibold">
+                        <th className="pb-2">Date / Day</th>
+                        <th className="pb-2">Students</th>
+                        <th className="pb-2">Present</th>
+                        <th className="pb-2">Absent</th>
+                        <th className="pb-2 text-right">Daily %</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {analytics.dayWise.slice(0, 5).map((d) => (
+                        <tr key={d.date} className="hover:bg-slate-50">
+                          <td className="py-2.5 font-semibold text-slate-800">
+                            {d.date} <span className="text-[11px] text-slate-400 font-normal">({d.day})</span>
+                          </td>
+                          <td className="py-2.5 text-slate-600">{d.totalStudents}</td>
+                          <td className="py-2.5 text-emerald-600 font-bold">{d.presentStudents}</td>
+                          <td className="py-2.5 text-rose-600 font-bold">{d.absentStudents}</td>
+                          <td className="py-2.5 text-right font-extrabold text-blue-600">{d.attendancePct}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </Card>
+
+            {/* Period-wise attendance breakdown */}
+            <Card className="p-5 bg-white border-slate-100 shadow-soft-sm flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-bold text-slate-900">Period-wise Attendance Breakdown</h3>
+                  <button
+                    onClick={() => setActiveTab('periodwise')}
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-700"
+                  >
+                    View Period Records →
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-slate-500 font-semibold">
+                        <th className="pb-2">Subject / Code</th>
+                        <th className="pb-2">Faculty Instructor</th>
+                        <th className="pb-2">Sessions</th>
+                        <th className="pb-2 text-right">Turnout %</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {analytics.subjectComparison.map((s) => (
+                        <tr key={s.subjectCode} className="hover:bg-slate-50">
+                          <td className="py-2.5 font-semibold text-slate-800">
+                            {s.subjectCode} <span className="text-[11px] text-slate-500 font-normal">({s.subjectName})</span>
+                          </td>
+                          <td className="py-2.5 text-slate-600">{s.facultyName}</td>
+                          <td className="py-2.5 text-slate-700 font-medium">{s.totalSessions}</td>
+                          <td className="py-2.5 text-right font-extrabold text-purple-600">{s.attendancePct}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </Card>
+          </div>
         </div>
-      </Card>
+      )}
+
+      {/* ---------------- SECTION 2: DAY-WISE ATTENDANCE ANALYTICS ---------------- */}
+      {activeTab === 'daywise' && (
+        <div className="space-y-6 animate-fadeIn">
+          {/* Daily Trend Line Chart */}
+          <Card className="p-5 bg-white border-slate-100 shadow-soft-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Daily Attendance Trend Line Chart</h3>
+                <p className="text-xs text-slate-500">Day-by-day institutional turnout across all conducted sessions</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" onClick={handleExportDailyPDF} leftIcon={<FileText className="w-3.5 h-3.5" />}>
+                  Export Daily PDF
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleExportDailyExcel} leftIcon={<FileSpreadsheet className="w-3.5 h-3.5" />}>
+                  Export Daily Excel
+                </Button>
+              </div>
+            </div>
+
+            <div className="h-72 w-full pt-2">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={[...analytics.dayWise].reverse()} margin={{ top: 10, right: 20, left: -10, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748B' }} />
+                  <YAxis domain={[60, 100]} tick={{ fontSize: 11, fill: '#64748B' }} tickFormatter={(v) => `${v}%`} />
+                  <Tooltip formatter={(v: any) => [`${v}%`, 'Attendance Rate']} />
+                  <Legend />
+                  <Line
+                    type="monotone"
+                    dataKey="attendancePct"
+                    name="Daily Attendance %"
+                    stroke="#2563EB"
+                    strokeWidth={3}
+                    dot={{ r: 4, fill: '#2563EB' }}
+                    activeDot={{ r: 6 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+
+          {/* Date-wise Attendance Summary Table (Requirement 2) */}
+          <Card className="bg-white border-slate-100 shadow-soft-sm overflow-hidden">
+            <div className="p-4 md:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Date-wise Attendance Summary Table</h3>
+                <p className="text-xs text-slate-500">
+                  Showing {analytics.dayWise.length} institutional academic days recorded
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50/80 text-slate-600 font-bold uppercase tracking-wider text-[11px] border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Day</th>
+                    <th className="py-3 px-4">Total Students</th>
+                    <th className="py-3 px-4 text-emerald-700">Present Students</th>
+                    <th className="py-3 px-4 text-rose-700">Absent Students</th>
+                    <th className="py-3 px-4">Periods Conducted</th>
+                    <th className="py-3 px-4 text-right">Daily Attendance %</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {analytics.dayWise.map((d) => (
+                    <tr key={d.date} className="hover:bg-blue-50/40 transition">
+                      <td className="py-3 px-4 font-bold text-slate-900">{d.date}</td>
+                      <td className="py-3 px-4 font-medium text-slate-600">{d.day}</td>
+                      <td className="py-3 px-4 text-slate-700 font-semibold">{d.totalStudents}</td>
+                      <td className="py-3 px-4 font-bold text-emerald-600">{d.presentStudents}</td>
+                      <td className="py-3 px-4 font-bold text-rose-600">{d.absentStudents}</td>
+                      <td className="py-3 px-4 text-slate-700">
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 font-bold text-[11px]">
+                          {d.totalPeriods} {d.totalPeriods === 1 ? 'Period' : 'Periods'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <span
+                          className={`font-extrabold text-xs px-2.5 py-1 rounded-full ${
+                            d.attendancePct >= 90
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : d.attendancePct >= 75
+                              ? 'bg-blue-100 text-blue-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {d.attendancePct}%
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                  {analytics.dayWise.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-slate-400 font-medium">
+                        No day-wise records found for the selected filter criteria.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* ---------------- SECTION 3: PERIOD-WISE ATTENDANCE ANALYTICS ---------------- */}
+      {activeTab === 'periodwise' && (
+        <div className="space-y-6 animate-fadeIn">
+          {/* Charts: Period Bar Chart & Subject Comparison */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {/* Period-wise Bar Chart */}
+            <Card className="p-5 bg-white border-slate-100 shadow-soft-sm">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-base font-bold text-slate-900">Period-wise Attendance Bar Chart</h3>
+                <span className="text-xs text-slate-500 font-medium">Periods 1 through 7</span>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={analytics.periodComparison} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                    <XAxis dataKey="periodLabel" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis domain={[60, 100]} tick={{ fontSize: 11, fill: '#64748B' }} tickFormatter={(v) => `${v}%`} />
+                    <Tooltip formatter={(v: any) => [`${v}%`, 'Average Turnout']} />
+                    <Bar dataKey="attendancePct" name="Attendance %" fill="#8B5CF6" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+
+            {/* Subject-wise Comparison */}
+            <Card className="p-5 bg-white border-slate-100 shadow-soft-sm">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-base font-bold text-slate-900">Subject-wise Comparison</h3>
+                <span className="text-xs text-slate-500 font-medium">Turnout by Curriculum Subject</span>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={analytics.subjectComparison} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                    <XAxis dataKey="subjectCode" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis domain={[60, 100]} tick={{ fontSize: 11, fill: '#64748B' }} tickFormatter={(v) => `${v}%`} />
+                    <Tooltip formatter={(v: any) => [`${v}%`, 'Attendance Rate']} />
+                    <Bar dataKey="attendancePct" name="Attendance %" fill="#2563EB" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          </div>
+
+          {/* Period Records Table (Requirement 3) */}
+          <Card className="bg-white border-slate-100 shadow-soft-sm overflow-hidden">
+            <div className="p-4 md:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Period-wise Session Records</h3>
+                <p className="text-xs text-slate-500">
+                  Displaying period number, subject, faculty, present/absent count. Click "View Students" for detailed roll sheet.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" onClick={handleExportPeriodPDF} leftIcon={<FileText className="w-3.5 h-3.5" />}>
+                  Export PDF
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleExportPeriodExcel} leftIcon={<FileSpreadsheet className="w-3.5 h-3.5" />}>
+                  Export Excel
+                </Button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50/80 text-slate-600 font-bold uppercase tracking-wider text-[11px] border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Period</th>
+                    <th className="py-3 px-4">Subject Name & Code</th>
+                    <th className="py-3 px-4">Faculty Instructor</th>
+                    <th className="py-3 px-4 text-emerald-700">Present Count</th>
+                    <th className="py-3 px-4 text-rose-700">Absent Count</th>
+                    <th className="py-3 px-4">Attendance %</th>
+                    <th className="py-3 px-4 text-right">Student Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {analytics.periodWise.map((p) => (
+                    <tr key={p.id} className="hover:bg-blue-50/40 transition">
+                      <td className="py-3 px-4 font-bold text-slate-900">
+                        {p.date} <span className="text-[11px] text-slate-400 font-normal">({p.day})</span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="font-extrabold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
+                          P{p.period}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="font-bold text-slate-900 block">{p.subjectCode}</span>
+                        <span className="text-[11px] text-slate-500">{p.subjectName}</span>
+                      </td>
+                      <td className="py-3 px-4 font-medium text-slate-700">{p.facultyName}</td>
+                      <td className="py-3 px-4 font-extrabold text-emerald-600">{p.presentCount}</td>
+                      <td className="py-3 px-4 font-extrabold text-rose-600">{p.absentCount}</td>
+                      <td className="py-3 px-4">
+                        <span className="font-extrabold text-xs text-slate-900">{p.attendancePct}%</span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          onClick={() => {
+                            setSelectedPeriodRecord(p);
+                            setPeriodModalSearch('');
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold transition"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> View Students ({p.entries?.length || 0})
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {analytics.periodWise.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-slate-400 font-medium">
+                        No period records found for the selected filter criteria.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* ---------------- SECTION 4: STUDENT-WISE ATTENDANCE REPORTS ---------------- */}
+      {activeTab === 'studentwise' && (
+        <div className="space-y-6 animate-fadeIn">
+          <Card className="bg-white border-slate-100 shadow-soft-sm overflow-hidden">
+            <div className="p-4 md:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Student-wise Individual Attendance Reports</h3>
+                <p className="text-xs text-slate-500">
+                  Comprehensive reports for each student. Click "View History" to inspect date-wise & period-wise attendance.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" onClick={handleExportStudentPDF} leftIcon={<FileText className="w-3.5 h-3.5" />}>
+                  Export PDF
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleExportStudentExcel} leftIcon={<FileSpreadsheet className="w-3.5 h-3.5" />}>
+                  Export Excel
+                </Button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50/80 text-slate-600 font-bold uppercase tracking-wider text-[11px] border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4">Roll Number</th>
+                    <th className="py-3 px-4">Student Name</th>
+                    <th className="py-3 px-4">Department</th>
+                    <th className="py-3 px-4">Academic Year</th>
+                    <th className="py-3 px-4">Conducted Periods</th>
+                    <th className="py-3 px-4 text-emerald-700">Present Periods</th>
+                    <th className="py-3 px-4 text-rose-700">Absent Periods</th>
+                    <th className="py-3 px-4">Overall Attendance %</th>
+                    <th className="py-3 px-4 text-right">Attendance History</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {analytics.studentWise.map((std) => (
+                    <tr key={std.studentId || std.rollNumber} className="hover:bg-blue-50/40 transition">
+                      <td className="py-3 px-4 font-mono font-bold text-blue-700">{std.rollNumber}</td>
+                      <td className="py-3 px-4 font-bold text-slate-900">{std.studentName}</td>
+                      <td className="py-3 px-4 text-slate-600 font-medium">{std.department}</td>
+                      <td className="py-3 px-4 text-slate-500">{std.academicYear}</td>
+                      <td className="py-3 px-4 font-semibold text-slate-700">{std.totalConducted}</td>
+                      <td className="py-3 px-4 font-bold text-emerald-600">{std.presentPeriods}</td>
+                      <td className="py-3 px-4 font-bold text-rose-600">{std.absentPeriods}</td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`font-extrabold text-xs px-2.5 py-1 rounded-full ${
+                            std.attendancePct >= 75
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : std.attendancePct >= 65
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {std.attendancePct}%
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          onClick={() => {
+                            setSelectedStudentReport(std);
+                            setStudentModalSearch('');
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold transition"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> View History
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {analytics.studentWise.length === 0 && (
+                    <tr>
+                      <td colSpan={9} className="py-8 text-center text-slate-400 font-medium">
+                        No student reports found for the selected criteria.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* ---------------- MODAL 1: DETAILED PERIOD STUDENT LIST (Requirement 3) ---------------- */}
+      {selectedPeriodRecord && (
+        <Modal
+          isOpen={!!selectedPeriodRecord}
+          onClose={() => setSelectedPeriodRecord(null)}
+          title={`Period Session Details: ${selectedPeriodRecord.subjectCode} (${selectedPeriodRecord.periodLabel})`}
+        >
+          <div className="space-y-4">
+            {/* Session KPI Summary Banner */}
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <div>
+                <span className="text-slate-500 block">Date & Day:</span>
+                <strong className="text-slate-900 font-bold">
+                  {selectedPeriodRecord.date} ({selectedPeriodRecord.day})
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Faculty:</span>
+                <strong className="text-slate-900 font-bold">{selectedPeriodRecord.facultyName}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Present / Absent:</span>
+                <span className="text-emerald-700 font-bold">{selectedPeriodRecord.presentCount} P</span> /{' '}
+                <span className="text-rose-700 font-bold">{selectedPeriodRecord.absentCount} A</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Session Turnout:</span>
+                <strong className="text-blue-700 font-extrabold">{selectedPeriodRecord.attendancePct}%</strong>
+              </div>
+            </div>
+
+            {/* Quick Filter Search Box */}
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="text"
+                placeholder="Filter student by roll number or name..."
+                value={periodModalSearch}
+                onChange={(e) => setPeriodModalSearch(e.target.value)}
+                className="w-full text-xs border border-slate-200 rounded-xl pl-9 pr-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            {/* Student List Table */}
+            <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-100 sticky top-0 text-slate-700 font-bold uppercase text-[10px]">
+                  <tr>
+                    <th className="py-2.5 px-3">Roll Number</th>
+                    <th className="py-2.5 px-3">Student Name</th>
+                    <th className="py-2.5 px-3">Attendance Status</th>
+                    <th className="py-2.5 px-3">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredModalEntries.map((entry) => (
+                    <tr key={entry.rollNumber} className="hover:bg-slate-50">
+                      <td className="py-2 px-3 font-mono font-bold text-slate-800">{entry.rollNumber}</td>
+                      <td className="py-2 px-3 font-medium text-slate-900">{entry.studentName}</td>
+                      <td className="py-2 px-3">
+                        <span
+                          className={`font-bold text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                            entry.status === 'present'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {entry.status}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-slate-500 text-[11px]">{entry.remarks || '—'}</td>
+                    </tr>
+                  ))}
+                  {filteredModalEntries.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-6 text-center text-slate-400">
+                        No students matched the search.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <Button variant="secondary" size="sm" onClick={() => setSelectedPeriodRecord(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* ---------------- MODAL 2: STUDENT ATTENDANCE HISTORY (Requirement 4) ---------------- */}
+      {selectedStudentReport && (
+        <Modal
+          isOpen={!!selectedStudentReport}
+          onClose={() => setSelectedStudentReport(null)}
+          title={`Attendance History: ${selectedStudentReport.studentName} (${selectedStudentReport.rollNumber})`}
+        >
+          <div className="space-y-4">
+            {/* Student Profile Overview */}
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <div>
+                <span className="text-slate-500 block">Department:</span>
+                <strong className="text-slate-900 font-bold">{selectedStudentReport.department}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Class & Sec:</span>
+                <strong className="text-slate-900 font-bold">
+                  Year {selectedStudentReport.year} - Sec {selectedStudentReport.section}
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Periods (P / A):</span>
+                <span className="text-emerald-700 font-bold">{selectedStudentReport.presentPeriods} Present</span> /{' '}
+                <span className="text-rose-700 font-bold">{selectedStudentReport.absentPeriods} Absent</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Cumulative %:</span>
+                <strong
+                  className={`text-sm font-extrabold ${
+                    selectedStudentReport.attendancePct >= 75 ? 'text-emerald-600' : 'text-rose-600'
+                  }`}
+                >
+                  {selectedStudentReport.attendancePct}%
+                </strong>
+              </div>
+            </div>
+
+            {/* Quick Search */}
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="text"
+                placeholder="Search by subject code, name, or date..."
+                value={studentModalSearch}
+                onChange={(e) => setStudentModalSearch(e.target.value)}
+                className="w-full text-xs border border-slate-200 rounded-xl pl-9 pr-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            {/* Date-wise and Period-wise Attendance History Table */}
+            <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-100 sticky top-0 text-slate-700 font-bold uppercase text-[10px]">
+                  <tr>
+                    <th className="py-2.5 px-3">Date & Day</th>
+                    <th className="py-2.5 px-3">Period</th>
+                    <th className="py-2.5 px-3">Subject</th>
+                    <th className="py-2.5 px-3">Faculty Instructor</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredStudentHistory.map((h, i) => (
+                    <tr key={h.recordId || i} className="hover:bg-slate-50">
+                      <td className="py-2 px-3 font-semibold text-slate-800">
+                        {h.date} <span className="text-slate-400 font-normal">({h.day})</span>
+                      </td>
+                      <td className="py-2 px-3 font-bold text-blue-700">Period {h.period}</td>
+                      <td className="py-2 px-3">
+                        <strong className="block text-slate-900">{h.subjectCode}</strong>
+                        <span className="text-[11px] text-slate-500">{h.subjectName}</span>
+                      </td>
+                      <td className="py-2 px-3 text-slate-700">{h.facultyName}</td>
+                      <td className="py-2 px-3">
+                        <span
+                          className={`font-bold text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                            h.status === 'present'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {h.status}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-slate-500 text-[11px]">{h.remarks || '—'}</td>
+                    </tr>
+                  ))}
+                  {filteredStudentHistory.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-6 text-center text-slate-400">
+                        No session history records matched.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <Button variant="secondary" size="sm" onClick={() => setSelectedStudentReport(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

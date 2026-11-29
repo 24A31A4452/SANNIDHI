@@ -1,7 +1,18 @@
 import { apiClient } from './client';
-import { AttendanceReportFilter, DailyReportRow, StudentReportRow, SubjectReportRow } from '../../types/report';
+import {
+  AttendanceReportFilter,
+  AnalyticsResponse,
+  DailyReportRow,
+  StudentReportRow,
+  SubjectReportRow,
+} from '../../types/report';
 
 export const reportApi = {
+  getAnalytics: async (filter: AttendanceReportFilter): Promise<AnalyticsResponse> => {
+    const response = await apiClient.get<AnalyticsResponse>('/reports/analytics', { params: filter });
+    return response.data;
+  },
+
   getDailyReport: async (filter: AttendanceReportFilter): Promise<DailyReportRow[]> => {
     const response = await apiClient.get<DailyReportRow[]>('/reports/daily', { params: filter });
     return response.data;

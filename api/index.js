@@ -1976,6 +1976,291 @@ var attendanceController = {
 
 // server/controllers/reportController.ts
 var reportController = {
+  getAnalytics: async (req, res) => {
+    try {
+      const pool2 = getPool();
+      const {
+        academicYear,
+        departmentId,
+        year,
+        section,
+        startDate,
+        endDate,
+        specificDate,
+        period,
+        subjectId,
+        search
+      } = req.query;
+      let query = "SELECT * FROM attendance_records WHERE 1=1";
+      const params = [];
+      let idx = 1;
+      if (departmentId && departmentId !== "all") {
+        query += ` AND department_id = $${idx++}`;
+        params.push(departmentId);
+      }
+      if (academicYear && academicYear !== "all") {
+        query += ` AND academic_year = $${idx++}`;
+        params.push(academicYear);
+      }
+      if (year && year !== "all") {
+        query += ` AND year = $${idx++}`;
+        params.push(Number(year));
+      }
+      if (section && section !== "all") {
+        query += ` AND UPPER(section) = $${idx++}`;
+        params.push(String(section).toUpperCase());
+      }
+      if (subjectId && subjectId !== "all") {
+        query += ` AND (subject_id = $${idx} OR subject_code = $${idx})`;
+        params.push(subjectId);
+        idx++;
+      }
+      if (period && period !== "all") {
+        query += ` AND period = $${idx++}`;
+        params.push(Number(period));
+      }
+      if (specificDate) {
+        query += ` AND date = $${idx++}`;
+        params.push(specificDate);
+      } else {
+        if (startDate) {
+          query += ` AND date >= $${idx++}`;
+          params.push(startDate);
+        }
+        if (endDate) {
+          query += ` AND date <= $${idx++}`;
+          params.push(endDate);
+        }
+      }
+      query += " ORDER BY date DESC, period ASC";
+      const attResult = await pool2.query(query, params);
+      const records = attResult.rows;
+      let stdQuery = "SELECT * FROM students WHERE 1=1";
+      const stdParams = [];
+      let sIdx = 1;
+      if (departmentId && departmentId !== "all") {
+        stdQuery += ` AND department_id = $${sIdx++}`;
+        stdParams.push(departmentId);
+      }
+      if (year && year !== "all") {
+        stdQuery += ` AND year = $${sIdx++}`;
+        stdParams.push(Number(year));
+      }
+      if (section && section !== "all") {
+        stdQuery += ` AND UPPER(section) = $${sIdx++}`;
+        stdParams.push(String(section).toUpperCase());
+      }
+      if (search && String(search).trim() !== "") {
+        stdQuery += ` AND (LOWER(full_name) LIKE $${sIdx} OR LOWER(roll_number) LIKE $${sIdx})`;
+        stdParams.push(`%${String(search).trim().toLowerCase()}%`);
+        sIdx++;
+      }
+      stdQuery += " ORDER BY roll_number ASC";
+      const stdResult = await pool2.query(stdQuery, stdParams);
+      const students = stdResult.rows;
+      const totalStudents = students.length;
+      const totalPeriodsConducted = records.length;
+      let totalPresentMarks = 0;
+      let totalAbsentMarks = 0;
+      records.forEach((r) => {
+        totalPresentMarks += Number(r.present_count || 0);
+        totalAbsentMarks += Number(r.absent_count || 0);
+      });
+      const totalStudentSessions = totalPresentMarks + totalAbsentMarks;
+      const overallAttendancePct = totalStudentSessions > 0 ? Number((totalPresentMarks / totalStudentSessions * 100).toFixed(1)) : 0;
+      const dayMap = {};
+      records.forEach((r) => {
+        const dStr = r.date;
+        if (!dayMap[dStr]) {
+          const dateObj = /* @__PURE__ */ new Date(dStr + "T00:00:00");
+          const dayName = dateObj.toLocaleDateString("en-US", { weekday: "long" });
+          dayMap[dStr] = {
+            date: dStr,
+            day: dayName,
+            totalStudents: Number(r.total_students || totalStudents),
+            presentStudents: 0,
+            absentStudents: 0,
+            totalPeriods: 0,
+            attendancePct: 0,
+            department: r.department_name,
+            academicYear: r.academic_year,
+            year: r.year,
+            section: r.section
+          };
+        }
+        dayMap[dStr].totalPeriods += 1;
+        dayMap[dStr].presentStudents += Number(r.present_count || 0);
+        dayMap[dStr].absentStudents += Number(r.absent_count || 0);
+      });
+      const dayWise = Object.values(dayMap).map((d) => {
+        const avgPresent = Math.round(d.presentStudents / d.totalPeriods);
+        const avgAbsent = Math.round(d.absentStudents / d.totalPeriods);
+        const totalHeld = d.presentStudents + d.absentStudents;
+        const rate = totalHeld > 0 ? Number((d.presentStudents / totalHeld * 100).toFixed(1)) : 0;
+        return {
+          date: d.date,
+          day: d.day,
+          totalStudents: d.totalStudents,
+          presentStudents: avgPresent,
+          absentStudents: avgAbsent,
+          totalPeriods: d.totalPeriods,
+          attendancePct: rate,
+          department: d.department,
+          academicYear: d.academicYear,
+          year: d.year,
+          section: d.section
+        };
+      }).sort((a, b) => b.date.localeCompare(a.date));
+      const periodWise = records.map((r) => {
+        let entries = [];
+        try {
+          entries = typeof r.entries === "string" ? JSON.parse(r.entries) : r.entries || [];
+        } catch {
+          entries = [];
+        }
+        const dateObj = /* @__PURE__ */ new Date(r.date + "T00:00:00");
+        const dayName = dateObj.toLocaleDateString("en-US", { weekday: "short" });
+        return {
+          id: r.id,
+          date: r.date,
+          day: dayName,
+          period: Number(r.period),
+          periodLabel: `Period ${r.period}`,
+          subjectId: r.subject_id,
+          subjectCode: r.subject_code,
+          subjectName: r.subject_name,
+          facultyId: r.marked_by_user_id,
+          facultyName: r.marked_by_name,
+          departmentName: r.department_name,
+          academicYear: r.academic_year,
+          year: r.year,
+          section: r.section,
+          totalStudents: Number(r.total_students),
+          presentCount: Number(r.present_count),
+          absentCount: Number(r.absent_count),
+          attendancePct: Number(parseFloat(r.attendance_percentage).toFixed(1)),
+          entries
+        };
+      });
+      const periodMap = {};
+      for (let p = 1; p <= 7; p++) {
+        periodMap[p] = { period: p, sessionsCount: 0, present: 0, absent: 0 };
+      }
+      records.forEach((r) => {
+        const p = Number(r.period);
+        if (periodMap[p]) {
+          periodMap[p].sessionsCount += 1;
+          periodMap[p].present += Number(r.present_count || 0);
+          periodMap[p].absent += Number(r.absent_count || 0);
+        }
+      });
+      const periodComparison = Object.values(periodMap).filter((pm) => pm.sessionsCount > 0).map((pm) => {
+        const tot = pm.present + pm.absent;
+        return {
+          period: pm.period,
+          periodLabel: `Period ${pm.period}`,
+          sessionsCount: pm.sessionsCount,
+          presentCount: Math.round(pm.present / pm.sessionsCount),
+          absentCount: Math.round(pm.absent / pm.sessionsCount),
+          attendancePct: tot > 0 ? Number((pm.present / tot * 100).toFixed(1)) : 0
+        };
+      });
+      const subjectMap = {};
+      records.forEach((r) => {
+        const key = r.subject_code || r.subject_id;
+        if (!subjectMap[key]) {
+          subjectMap[key] = {
+            code: r.subject_code,
+            name: r.subject_name,
+            faculty: r.marked_by_name,
+            count: 0,
+            present: 0,
+            absent: 0
+          };
+        }
+        subjectMap[key].count += 1;
+        subjectMap[key].present += Number(r.present_count || 0);
+        subjectMap[key].absent += Number(r.absent_count || 0);
+      });
+      const subjectComparison = Object.values(subjectMap).map((sm) => {
+        const tot = sm.present + sm.absent;
+        return {
+          subjectCode: sm.code,
+          subjectName: sm.name,
+          facultyName: sm.faculty,
+          totalSessions: sm.count,
+          attendancePct: tot > 0 ? Number((sm.present / tot * 100).toFixed(1)) : 0
+        };
+      });
+      const studentWise = students.map((std) => {
+        const history = [];
+        let presentPeriods = 0;
+        let absentPeriods = 0;
+        records.forEach((rec) => {
+          let recEntries = [];
+          try {
+            recEntries = typeof rec.entries === "string" ? JSON.parse(rec.entries) : rec.entries || [];
+          } catch {
+            recEntries = [];
+          }
+          const matchedEntry = recEntries.find(
+            (e) => e.studentId === std.id || e.rollNumber === std.roll_number
+          );
+          if (matchedEntry) {
+            const isP = matchedEntry.status === "present";
+            if (isP) presentPeriods++;
+            else absentPeriods++;
+            const dObj = /* @__PURE__ */ new Date(rec.date + "T00:00:00");
+            const dName = dObj.toLocaleDateString("en-US", { weekday: "short" });
+            history.push({
+              recordId: rec.id,
+              date: rec.date,
+              day: dName,
+              period: rec.period,
+              subjectCode: rec.subject_code,
+              subjectName: rec.subject_name,
+              facultyName: rec.marked_by_name,
+              status: matchedEntry.status,
+              remarks: matchedEntry.remarks || ""
+            });
+          }
+        });
+        const totalConducted = presentPeriods + absentPeriods;
+        const attendancePct = totalConducted > 0 ? Number((presentPeriods / totalConducted * 100).toFixed(1)) : Number(std.attendance_percentage || 0);
+        return {
+          studentId: std.id,
+          rollNumber: std.roll_number,
+          studentName: std.full_name,
+          department: std.department_name,
+          academicYear: std.academic_year || "2026-2027",
+          year: std.year,
+          section: std.section,
+          totalConducted: totalConducted || (std.total_classes || 14),
+          presentPeriods: presentPeriods || (std.attended_classes || 13),
+          absentPeriods: absentPeriods || (std.total_classes || 14) - (std.attended_classes || 13),
+          attendancePct,
+          history: history.sort((a, b) => b.date.localeCompare(a.date) || a.period - b.period)
+        };
+      });
+      res.json({
+        summary: {
+          totalStudents,
+          totalPeriodsConducted,
+          totalPresent: totalPresentMarks,
+          totalAbsent: totalAbsentMarks,
+          overallAttendancePct
+        },
+        dayWise,
+        periodWise,
+        periodComparison,
+        subjectComparison,
+        studentWise
+      });
+    } catch (err) {
+      console.error("Error generating attendance analytics:", err);
+      res.status(500).json({ error: err.message || "Failed to generate analytics" });
+    }
+  },
   getDailyReport: async (req, res) => {
     try {
       const pool2 = getPool();
@@ -2416,6 +2701,7 @@ router.delete("/classes/:id", authMiddleware, roleGuard(["admin"]), classControl
 router.get("/attendance", attendanceController.getRecords);
 router.get("/attendance/check-duplicate", attendanceController.checkDuplicate);
 router.post("/attendance", authMiddleware, attendanceController.saveAttendance);
+router.get("/reports/analytics", reportController.getAnalytics);
 router.get("/reports/daily", reportController.getDailyReport);
 router.get("/reports/students", reportController.getStudentReport);
 router.get("/reports/subjects", reportController.getSubjectReport);

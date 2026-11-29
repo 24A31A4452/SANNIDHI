@@ -64,6 +64,7 @@ router.get('/attendance/check-duplicate', attendanceController.checkDuplicate);
 router.post('/attendance', authMiddleware, attendanceController.saveAttendance);
 
 // --- Reports Routes ---
+router.get('/reports/analytics', reportController.getAnalytics);
 router.get('/reports/daily', reportController.getDailyReport);
 router.get('/reports/students', reportController.getStudentReport);
 router.get('/reports/subjects', reportController.getSubjectReport);
