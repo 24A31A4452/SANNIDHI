@@ -15,7 +15,7 @@ import { newDb } from "pg-mem";
 import bcrypt from "bcryptjs";
 import fs from "fs";
 import path from "path";
-var DATABASE_URL = process.env.DATABASE_URL;
+var DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL;
 var pool;
 var isRealPostgres = false;
 var DB_STORAGE_FILE = path.resolve(process.cwd(), "server", "data", "database_state.json");
@@ -63,13 +63,28 @@ async function initDb() {
   if (pool) return pool;
   if (DATABASE_URL) {
     try {
-      console.log("\u{1F517} Connecting to PostgreSQL at DATABASE_URL...");
-      const realPool = new Pool({ connectionString: DATABASE_URL });
+      console.log("\u{1F517} Connecting to Cloud PostgreSQL database...");
+      const isLocal = DATABASE_URL.includes("localhost") || DATABASE_URL.includes("127.0.0.1");
+      const realPool = new Pool({
+        connectionString: DATABASE_URL,
+        ssl: isLocal ? false : { rejectUnauthorized: false }
+      });
       await realPool.query("SELECT 1");
-      console.log("\u2705 Connected to external PostgreSQL database.");
+      console.log("\u2705 Connected to external PostgreSQL database successfully.");
       pool = realPool;
       isRealPostgres = true;
       await runMigrations(pool);
+      try {
+        const checkRes = await pool.query("SELECT count(*) FROM users");
+        if (parseInt(checkRes.rows[0].count, 10) === 0) {
+          console.log("\u{1F331} Cloud database is fresh. Seeding all 73 students, Dr. V. Radhika, and Admin...");
+          await seedInitialData(pool);
+        } else {
+          console.log(`\u{1F4CA} Cloud database already initialized with ${checkRes.rows[0].count} registered accounts.`);
+        }
+      } catch (seedErr) {
+        console.warn("\u26A0\uFE0F Seeding check error:", seedErr);
+      }
       return pool;
     } catch (err) {
       console.warn("\u26A0\uFE0F Could not connect to external PostgreSQL, initializing local PostgreSQL engine fallback...", err);
