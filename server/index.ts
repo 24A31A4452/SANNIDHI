@@ -19,11 +19,25 @@ app.use(
 
 app.use(express.json());
 
+// Ensure database is initialized before handling any route
+let dbInitPromise: Promise<any> | null = null;
+app.use(async (_req, _res, next) => {
+  if (!dbInitPromise) {
+    dbInitPromise = initDb();
+  }
+  try {
+    await dbInitPromise;
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
 // API Status & Health Check
 app.get('/api/health', (_req, res) => {
   res.json({
     status: 'online',
-    service: 'SANNIDHI  Node.js + Express Backend',
+    service: 'SANNIDHI Node.js + Express Backend',
     database: 'PostgreSQL Relational DB',
     timestamp: new Date().toISOString(),
   });
@@ -38,12 +52,12 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
   res.status(500).json({ error: err.message || 'Internal Server Error' });
 });
 
-// Boot Database & Express Server
+// Boot Database & Express Server (Standalone mode)
 async function startServer() {
   try {
     await initDb();
     app.listen(PORT, () => {
-      console.log(`🚀 SANNIDHI  REST API Server listening on http://localhost:${PORT}/api`);
+      console.log(`🚀 SANNIDHI REST API Server listening on http://localhost:${PORT}/api`);
       console.log(`📡 Health Check endpoint: http://localhost:${PORT}/api/health`);
     });
   } catch (err) {
@@ -52,4 +66,8 @@ async function startServer() {
   }
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default app;
