@@ -9,15 +9,21 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Enable CORS for frontend running on port 3000
+// Enable CORS for frontend
 app.use(
   cors({
-    origin: ['http://localhost:3000', 'http://127.0.0.1:3000'],
+    origin: true,
     credentials: true,
   })
 );
 
 app.use(express.json());
+
+// Request logger
+app.use((req, _res, next) => {
+  console.log(`[API Request] ${req.method} ${req.url}`);
+  next();
+});
 
 // Ensure database is initialized before handling any route
 let dbInitPromise: Promise<any> | null = null;
@@ -34,7 +40,7 @@ app.use(async (_req, _res, next) => {
 });
 
 // API Status & Health Check
-app.get(['/api/health', '/health'], (_req, res) => {
+app.get(['/api/health', '/health', '/api'], (_req, res) => {
   res.json({
     status: 'online',
     service: 'SANNIDHI Node.js + Express Backend',
