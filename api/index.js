@@ -324,15 +324,12 @@ async function runMigrations(db) {
     CREATE INDEX IF NOT EXISTS idx_attendance_records_dept ON attendance_records (department_id, year, section);
     CREATE INDEX IF NOT EXISTS idx_otps_user_id ON otps (user_id);
 
-    -- Ensure faculty_id is CSD0001 and faculty emails use @gmail.com
-    UPDATE faculty SET faculty_id = 'CSD0001', email = 'csd0001@gmail.com' WHERE faculty_id = 'FAC2021001';
-    UPDATE classes SET class_teacher_id = 'CSD0001' WHERE class_teacher_id = 'FAC2021001';
-    UPDATE users SET username = 'CSD0001', email = 'csd0001@gmail.com' WHERE username = 'CDS0001' OR username = 'FAC2021001';
-
+    -- Ensure CSD0001 is active and remove deprecated FAC2021001
+    DELETE FROM faculty WHERE faculty_id = 'FAC2021001';
+    DELETE FROM users WHERE username = 'FAC2021001' OR username = 'CDS0001';
+    UPDATE classes SET class_teacher_id = 'CSD0001', class_teacher_name = 'Dr. V. Radhika' WHERE class_teacher_id = 'FAC2021001';
     UPDATE users SET email = 'csd0001@gmail.com' WHERE username = 'CSD0001';
-    UPDATE users SET email = 'ramesh.sharma@gmail.com' WHERE username = 'FAC2021001';
     UPDATE faculty SET email = 'csd0001@gmail.com' WHERE faculty_id = 'CSD0001';
-    UPDATE faculty SET email = 'ramesh.sharma@gmail.com' WHERE faculty_id = 'FAC2021001';
     UPDATE faculty SET email = 'priya.sundaram@gmail.com' WHERE faculty_id = 'FAC2021002';
   `);
   console.log("\u2705 PostgreSQL Schema migrations & indexes complete. Faculty emails updated to @gmail.com.");
