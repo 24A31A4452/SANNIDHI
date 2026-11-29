@@ -302,7 +302,7 @@ async function runMigrations(db: any) {
       account_status VARCHAR(16) DEFAULT 'active',
       is_class_representative BOOLEAN DEFAULT FALSE,
       authorized_for_cr BOOLEAN DEFAULT FALSE,
-      attendance_percentage FLOAT DEFAULT 100.0,
+      attendance_percentage FLOAT DEFAULT 0.0,
       total_classes INT DEFAULT 0,
       attended_classes INT DEFAULT 0
     );
@@ -351,6 +351,21 @@ async function runMigrations(db: any) {
     UPDATE faculty SET email = 'csd0001@gmail.com' WHERE faculty_id = 'CSD0001';
     UPDATE faculty SET email = 'priya.sundaram@gmail.com' WHERE faculty_id = 'FAC2021002';
   `);
+
+  // Day 1 Clean Slate Reset: clear dummy test records and reset student counters once
+  try {
+    const resetCheck = await db.query("SELECT value FROM settings WHERE key = 'day1_clean_slate_reset'");
+    if (resetCheck.rows.length === 0) {
+      await db.query(`
+        DELETE FROM attendance_records;
+        UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0;
+        INSERT INTO settings (key, value) VALUES ('day1_clean_slate_reset', 'true');
+      `);
+      console.log('✅ Day 1 Clean Slate reset applied: Attendance records cleared and student attendance set to 0.0%');
+    }
+  } catch (resetErr) {
+    console.warn('⚠️ Day 1 Clean Slate check notice:', resetErr);
+  }
 
   console.log('✅ PostgreSQL Schema migrations & indexes complete. Faculty emails updated to @gmail.com.');
 }
@@ -547,7 +562,7 @@ async function seedInitialData(db: any) {
     const escapedName = s.name.replace(/'/g, "''");
 
     userRows.push(`('${accId}', '${s.roll}', '${defaultStudentHash}', 'student', '${escapedName}', '${email}', true, true, true, 'dept-cseds')`);
-    studentRows.push(`('${stdId}', '${accId}', '${escapedName}', '${s.roll}', '${email}', '${phone}', 'Parent of ${escapedName.split(' ')[0]}', '98490${(10000 + i).toString().slice(1)}', 'dept-cseds', 'Computer Science & Engineering (Data Science)', '2026-2027', 3, 'A', 2024, 'active', ${isCr}, ${crAuth}, ${(82.5 + (i % 15)).toFixed(1)}, 48, ${40 + (i % 6)})`);
+    studentRows.push(`('${stdId}', '${accId}', '${escapedName}', '${s.roll}', '${email}', '${phone}', 'Parent of ${escapedName.split(' ')[0]}', '98490${(10000 + i).toString().slice(1)}', 'dept-cseds', 'Computer Science & Engineering (Data Science)', '2026-2027', 3, 'A', 2024, 'active', ${isCr}, ${crAuth}, 0.0, 0, 0)`);
   }
 
   // High-Speed Multi-Row Batch Inserts (Executes in <10ms instead of 146 sequential queries)
@@ -565,22 +580,5 @@ async function seedInitialData(db: any) {
     ON CONFLICT (roll_number) DO NOTHING;
   `);
 
-  // 7. Initial Attendance History for CSE(DS) - A
-  const sampleEntries = JSON.stringify([
-    { studentId: 'std-24a31a4401', rollNumber: '24A31A4401', studentName: 'ALLA PAVITHRA', status: 'present' },
-    { studentId: 'std-24a31a4402', rollNumber: '24A31A4402', studentName: 'ANKANA LEELA GANESWARI BHAVANI', status: 'present' },
-    { studentId: 'std-24a31a4403', rollNumber: '24A31A4403', studentName: 'ASWITHA SAI GADDE', status: 'present' },
-    { studentId: 'std-24a31a4404', rollNumber: '24A31A4404', studentName: 'AVUGUDDI PRAVALIKA', status: 'absent' },
-    { studentId: 'std-24a31a4405', rollNumber: '24A31A4405', studentName: 'BANDI MANI SATYA RAGHAVA', status: 'present' },
-  ]);
-
-  await db.query(`
-    INSERT INTO attendance_records (id, department_id, department_name, academic_year, year, section, subject_id, subject_name, subject_code, date, period, marked_by_user_id, marked_by_name, marked_by_role, total_students, present_count, absent_count, attendance_percentage, entries)
-    VALUES 
-      ('att-2026-07-10-p1', 'dept-cseds', 'Computer Science & Engineering (Data Science)', '2026-2027', 3, 'A', 'sub-ds301', 'Data Analytics & Visualization', 'DS301', '2026-07-10', 1, 'fac-1', 'Dr. Ramesh Sharma', 'faculty', 72, 68, 4, 94.4, '${sampleEntries.replace(/'/g, "''")}'),
-      ('att-2026-07-10-p2', 'dept-cseds', 'Computer Science & Engineering (Data Science)', '2026-2027', 3, 'A', 'sub-ds302', 'Machine Learning Foundations', 'DS302', '2026-07-10', 2, 'fac-1', 'Dr. Ramesh Sharma', 'faculty', 72, 70, 2, 97.2, '${sampleEntries.replace(/'/g, "''")}')
-    ON CONFLICT (id) DO NOTHING;
-  `);
-
-  console.log(`✅ PostgreSQL Master seeding complete. Seeded ${pragatiStudents.length} students with default password 'pragati2026' and bcrypt hashing.`);
+  console.log(`✅ PostgreSQL Master seeding complete. Seeded ${pragatiStudents.length} students with clean Day 1 state (0.0% attendance, default password 'pragati2026').`);
 }

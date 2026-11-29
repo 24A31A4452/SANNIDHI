@@ -317,9 +317,9 @@ export const reportController = {
           academicYear: std.academic_year || '2026-2027',
           year: std.year,
           section: std.section,
-          totalConducted: totalConducted || (std.total_classes || 14),
-          presentPeriods: presentPeriods || (std.attended_classes || 13),
-          absentPeriods: absentPeriods || ((std.total_classes || 14) - (std.attended_classes || 13)),
+          totalConducted: records.length > 0 ? totalConducted : Number(std.total_classes || 0),
+          presentPeriods: records.length > 0 ? presentPeriods : Number(std.attended_classes || 0),
+          absentPeriods: records.length > 0 ? absentPeriods : Math.max(0, Number(std.total_classes || 0) - Number(std.attended_classes || 0)),
           attendancePct,
           history: history.sort((a, b) => b.date.localeCompare(a.date) || a.period - b.period),
         };

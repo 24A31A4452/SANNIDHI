@@ -73,10 +73,10 @@ export const ReportsAndAnalytics: React.FC = () => {
   const [analytics, setAnalytics] = useState<AnalyticsResponse>({
     summary: {
       totalStudents: 72,
-      totalPeriodsConducted: 14,
-      totalPresent: 958,
-      totalAbsent: 50,
-      overallAttendancePct: 95.0,
+      totalPeriodsConducted: 0,
+      totalPresent: 0,
+      totalAbsent: 0,
+      overallAttendancePct: 0.0,
     },
     dayWise: [],
     periodWise: [],

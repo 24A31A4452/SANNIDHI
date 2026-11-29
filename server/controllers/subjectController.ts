@@ -78,9 +78,32 @@ export const subjectController = {
 
       await pool.query(
         `UPDATE subjects 
-         SET subject_name = COALESCE($1, subject_name), credits = COALESCE($2, credits), type = COALESCE($3, type), assigned_faculty_id = COALESCE($4, assigned_faculty_id), assigned_faculty_name = COALESCE($5, assigned_faculty_name)
-         WHERE id = $6`,
-        [d.subjectName, d.credits, d.type, d.assignedFacultyId, d.assignedFacultyName, id]
+         SET subject_name = COALESCE($1, subject_name),
+             subject_code = COALESCE($2, subject_code),
+             department_id = COALESCE($3, department_id),
+             department_name = COALESCE($4, department_name),
+             academic_year = COALESCE($5, academic_year),
+             semester = COALESCE($6, semester),
+             year = COALESCE($7, year),
+             credits = COALESCE($8, credits),
+             type = COALESCE($9, type),
+             assigned_faculty_id = $10,
+             assigned_faculty_name = $11
+         WHERE id = $12`,
+        [
+          d.subjectName ?? null,
+          d.subjectCode ? d.subjectCode.toUpperCase() : null,
+          d.departmentId ?? null,
+          d.departmentName ?? null,
+          d.academicYear ?? null,
+          d.semester !== undefined && d.semester !== null ? Number(d.semester) : null,
+          d.year !== undefined && d.year !== null ? Number(d.year) : null,
+          d.credits !== undefined && d.credits !== null ? Number(d.credits) : null,
+          d.type ?? null,
+          d.assignedFacultyId || null,
+          d.assignedFacultyName || null,
+          id,
+        ]
       );
 
       res.json({ message: 'Subject updated successfully' });

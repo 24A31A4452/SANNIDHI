@@ -21,7 +21,7 @@ export const dashboardController = {
         pool.query('SELECT COUNT(*) as count FROM faculty'),
         pool.query('SELECT COUNT(*) as count FROM departments'),
         pool.query('SELECT COUNT(*) as count FROM classes'),
-        pool.query('SELECT COALESCE(AVG(attendance_percentage), 90.0) as avg_percentage FROM students'),
+        pool.query('SELECT COALESCE(AVG(attendance_percentage), 0.0) as avg_percentage FROM students'),
         pool.query('SELECT * FROM attendance_records ORDER BY timestamp DESC LIMIT 1'),
         pool.query('SELECT * FROM attendance_records ORDER BY timestamp DESC LIMIT 7'),
         pool.query(`
@@ -29,7 +29,7 @@ export const dashboardController = {
             d.id,
             d.code,
             d.name,
-            COALESCE(AVG(s.attendance_percentage), 91.5) as avg_percentage,
+            COALESCE(AVG(s.attendance_percentage), 0.0) as avg_percentage,
             COUNT(s.id) as student_count
           FROM departments d
           LEFT JOIN students s ON s.department_id = d.id
@@ -43,13 +43,13 @@ export const dashboardController = {
       const totalDepartments = parseInt(deptCountRes.rows[0].count, 10);
       const totalClasses = parseInt(classCountRes.rows[0].count, 10);
 
-      const rawOverall = parseFloat(studentsAvgRes.rows[0].avg_percentage || '90.0');
+      const rawOverall = parseFloat(studentsAvgRes.rows[0].avg_percentage || '0.0');
       const overallAttendancePct = parseFloat(rawOverall.toFixed(1));
 
       // Calculate Today's Attendance from the latest live attendance record
-      let todayAttendancePct = overallAttendancePct;
-      let presentToday = Math.round((totalStudents * overallAttendancePct) / 100);
-      let absentToday = Math.max(0, totalStudents - presentToday);
+      let todayAttendancePct = 0.0;
+      let presentToday = 0;
+      let absentToday = 0;
 
       if (latestAttendanceRes.rows.length > 0) {
         const latest = latestAttendanceRes.rows[0];
@@ -77,9 +77,9 @@ export const dashboardController = {
       if (departmentStats.length === 0 || departmentStats.every((d: any) => d.studentCount === 0)) {
         departmentStats = [
           { name: 'Data Science', code: 'CSE(DS)', value: overallAttendancePct, studentCount: totalStudents, color: '#2563EB' },
-          { name: 'Computer Science', code: 'CSE', value: parseFloat((overallAttendancePct - 1.2).toFixed(1)), studentCount: 0, color: '#10B981' },
-          { name: 'AI & DS', code: 'AI&DS', value: parseFloat((overallAttendancePct - 2.5).toFixed(1)), studentCount: 0, color: '#8B5CF6' },
-          { name: 'Others', code: 'OTH', value: parseFloat((overallAttendancePct - 3.8).toFixed(1)), studentCount: 0, color: '#F59E0B' },
+          { name: 'Computer Science', code: 'CSE', value: 0.0, studentCount: 0, color: '#10B981' },
+          { name: 'AI & DS', code: 'AI&DS', value: 0.0, studentCount: 0, color: '#8B5CF6' },
+          { name: 'Others', code: 'OTH', value: 0.0, studentCount: 0, color: '#F59E0B' },
         ];
       } else if (departmentStats.length > 4) {
         const top3 = departmentStats.slice(0, 3);
@@ -88,7 +88,7 @@ export const dashboardController = {
         const othersCount = others.reduce((acc: number, cur: any) => acc + cur.studentCount, 0);
         departmentStats = [
           ...top3,
-          { name: 'Others', code: 'OTH', value: othersAvg || 89.7, studentCount: othersCount, color: '#F59E0B' },
+          { name: 'Others', code: 'OTH', value: othersAvg || 0.0, studentCount: othersCount, color: '#F59E0B' },
         ];
       }
 

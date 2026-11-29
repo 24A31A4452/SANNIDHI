@@ -135,7 +135,7 @@ export const studentController = {
           d.accountStatus || 'active',
           d.isClassRepresentative || false,
           d.authorizedForCR || false,
-          100.0,
+          0.0,
           0,
           0,
         ]
@@ -194,7 +194,7 @@ export const studentController = {
             s.accountStatus || 'active',
             s.isClassRepresentative || false,
             s.authorizedForCR || false,
-            100.0,
+            0.0,
             0,
             0,
           ]

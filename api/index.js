@@ -283,7 +283,7 @@ async function runMigrations(db) {
       account_status VARCHAR(16) DEFAULT 'active',
       is_class_representative BOOLEAN DEFAULT FALSE,
       authorized_for_cr BOOLEAN DEFAULT FALSE,
-      attendance_percentage FLOAT DEFAULT 100.0,
+      attendance_percentage FLOAT DEFAULT 0.0,
       total_classes INT DEFAULT 0,
       attended_classes INT DEFAULT 0
     );
@@ -332,6 +332,19 @@ async function runMigrations(db) {
     UPDATE faculty SET email = 'csd0001@gmail.com' WHERE faculty_id = 'CSD0001';
     UPDATE faculty SET email = 'priya.sundaram@gmail.com' WHERE faculty_id = 'FAC2021002';
   `);
+  try {
+    const resetCheck = await db.query("SELECT value FROM settings WHERE key = 'day1_clean_slate_reset'");
+    if (resetCheck.rows.length === 0) {
+      await db.query(`
+        DELETE FROM attendance_records;
+        UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0;
+        INSERT INTO settings (key, value) VALUES ('day1_clean_slate_reset', 'true');
+      `);
+      console.log("\u2705 Day 1 Clean Slate reset applied: Attendance records cleared and student attendance set to 0.0%");
+    }
+  } catch (resetErr) {
+    console.warn("\u26A0\uFE0F Day 1 Clean Slate check notice:", resetErr);
+  }
   console.log("\u2705 PostgreSQL Schema migrations & indexes complete. Faculty emails updated to @gmail.com.");
 }
 async function seedInitialData(db) {
@@ -508,7 +521,7 @@ async function seedInitialData(db) {
     const crAuth = !!s.crAuth;
     const escapedName = s.name.replace(/'/g, "''");
     userRows.push(`('${accId}', '${s.roll}', '${defaultStudentHash}', 'student', '${escapedName}', '${email}', true, true, true, 'dept-cseds')`);
-    studentRows.push(`('${stdId}', '${accId}', '${escapedName}', '${s.roll}', '${email}', '${phone}', 'Parent of ${escapedName.split(" ")[0]}', '98490${(1e4 + i).toString().slice(1)}', 'dept-cseds', 'Computer Science & Engineering (Data Science)', '2026-2027', 3, 'A', 2024, 'active', ${isCr}, ${crAuth}, ${(82.5 + i % 15).toFixed(1)}, 48, ${40 + i % 6})`);
+    studentRows.push(`('${stdId}', '${accId}', '${escapedName}', '${s.roll}', '${email}', '${phone}', 'Parent of ${escapedName.split(" ")[0]}', '98490${(1e4 + i).toString().slice(1)}', 'dept-cseds', 'Computer Science & Engineering (Data Science)', '2026-2027', 3, 'A', 2024, 'active', ${isCr}, ${crAuth}, 0.0, 0, 0)`);
   }
   await db.query(`
     INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
@@ -522,21 +535,7 @@ async function seedInitialData(db) {
       ${studentRows.join(",\n      ")}
     ON CONFLICT (roll_number) DO NOTHING;
   `);
-  const sampleEntries = JSON.stringify([
-    { studentId: "std-24a31a4401", rollNumber: "24A31A4401", studentName: "ALLA PAVITHRA", status: "present" },
-    { studentId: "std-24a31a4402", rollNumber: "24A31A4402", studentName: "ANKANA LEELA GANESWARI BHAVANI", status: "present" },
-    { studentId: "std-24a31a4403", rollNumber: "24A31A4403", studentName: "ASWITHA SAI GADDE", status: "present" },
-    { studentId: "std-24a31a4404", rollNumber: "24A31A4404", studentName: "AVUGUDDI PRAVALIKA", status: "absent" },
-    { studentId: "std-24a31a4405", rollNumber: "24A31A4405", studentName: "BANDI MANI SATYA RAGHAVA", status: "present" }
-  ]);
-  await db.query(`
-    INSERT INTO attendance_records (id, department_id, department_name, academic_year, year, section, subject_id, subject_name, subject_code, date, period, marked_by_user_id, marked_by_name, marked_by_role, total_students, present_count, absent_count, attendance_percentage, entries)
-    VALUES 
-      ('att-2026-07-10-p1', 'dept-cseds', 'Computer Science & Engineering (Data Science)', '2026-2027', 3, 'A', 'sub-ds301', 'Data Analytics & Visualization', 'DS301', '2026-07-10', 1, 'fac-1', 'Dr. Ramesh Sharma', 'faculty', 72, 68, 4, 94.4, '${sampleEntries.replace(/'/g, "''")}'),
-      ('att-2026-07-10-p2', 'dept-cseds', 'Computer Science & Engineering (Data Science)', '2026-2027', 3, 'A', 'sub-ds302', 'Machine Learning Foundations', 'DS302', '2026-07-10', 2, 'fac-1', 'Dr. Ramesh Sharma', 'faculty', 72, 70, 2, 97.2, '${sampleEntries.replace(/'/g, "''")}')
-    ON CONFLICT (id) DO NOTHING;
-  `);
-  console.log(`\u2705 PostgreSQL Master seeding complete. Seeded ${pragatiStudents.length} students with default password 'pragati2026' and bcrypt hashing.`);
+  console.log(`\u2705 PostgreSQL Master seeding complete. Seeded ${pragatiStudents.length} students with clean Day 1 state (0.0% attendance, default password 'pragati2026').`);
 }
 
 // server/middleware/authMiddleware.ts
@@ -1204,7 +1203,7 @@ var studentController = {
           d.accountStatus || "active",
           d.isClassRepresentative || false,
           d.authorizedForCR || false,
-          100,
+          0,
           0,
           0
         ]
@@ -1255,7 +1254,7 @@ var studentController = {
             s.accountStatus || "active",
             s.isClassRepresentative || false,
             s.authorizedForCR || false,
-            100,
+            0,
             0,
             0
           ]
@@ -1605,9 +1604,32 @@ var subjectController = {
       const d = req.body;
       await pool2.query(
         `UPDATE subjects 
-         SET subject_name = COALESCE($1, subject_name), credits = COALESCE($2, credits), type = COALESCE($3, type), assigned_faculty_id = COALESCE($4, assigned_faculty_id), assigned_faculty_name = COALESCE($5, assigned_faculty_name)
-         WHERE id = $6`,
-        [d.subjectName, d.credits, d.type, d.assignedFacultyId, d.assignedFacultyName, id]
+         SET subject_name = COALESCE($1, subject_name),
+             subject_code = COALESCE($2, subject_code),
+             department_id = COALESCE($3, department_id),
+             department_name = COALESCE($4, department_name),
+             academic_year = COALESCE($5, academic_year),
+             semester = COALESCE($6, semester),
+             year = COALESCE($7, year),
+             credits = COALESCE($8, credits),
+             type = COALESCE($9, type),
+             assigned_faculty_id = $10,
+             assigned_faculty_name = $11
+         WHERE id = $12`,
+        [
+          d.subjectName ?? null,
+          d.subjectCode ? d.subjectCode.toUpperCase() : null,
+          d.departmentId ?? null,
+          d.departmentName ?? null,
+          d.academicYear ?? null,
+          d.semester !== void 0 && d.semester !== null ? Number(d.semester) : null,
+          d.year !== void 0 && d.year !== null ? Number(d.year) : null,
+          d.credits !== void 0 && d.credits !== null ? Number(d.credits) : null,
+          d.type ?? null,
+          d.assignedFacultyId || null,
+          d.assignedFacultyName || null,
+          id
+        ]
       );
       res.json({ message: "Subject updated successfully" });
     } catch (err) {
@@ -2236,9 +2258,9 @@ var reportController = {
           academicYear: std.academic_year || "2026-2027",
           year: std.year,
           section: std.section,
-          totalConducted: totalConducted || (std.total_classes || 14),
-          presentPeriods: presentPeriods || (std.attended_classes || 13),
-          absentPeriods: absentPeriods || (std.total_classes || 14) - (std.attended_classes || 13),
+          totalConducted: records.length > 0 ? totalConducted : Number(std.total_classes || 0),
+          presentPeriods: records.length > 0 ? presentPeriods : Number(std.attended_classes || 0),
+          absentPeriods: records.length > 0 ? absentPeriods : Math.max(0, Number(std.total_classes || 0) - Number(std.attended_classes || 0)),
           attendancePct,
           history: history.sort((a, b) => b.date.localeCompare(a.date) || a.period - b.period)
         };
@@ -2565,7 +2587,7 @@ var dashboardController = {
         pool2.query("SELECT COUNT(*) as count FROM faculty"),
         pool2.query("SELECT COUNT(*) as count FROM departments"),
         pool2.query("SELECT COUNT(*) as count FROM classes"),
-        pool2.query("SELECT COALESCE(AVG(attendance_percentage), 90.0) as avg_percentage FROM students"),
+        pool2.query("SELECT COALESCE(AVG(attendance_percentage), 0.0) as avg_percentage FROM students"),
         pool2.query("SELECT * FROM attendance_records ORDER BY timestamp DESC LIMIT 1"),
         pool2.query("SELECT * FROM attendance_records ORDER BY timestamp DESC LIMIT 7"),
         pool2.query(`
@@ -2573,7 +2595,7 @@ var dashboardController = {
             d.id,
             d.code,
             d.name,
-            COALESCE(AVG(s.attendance_percentage), 91.5) as avg_percentage,
+            COALESCE(AVG(s.attendance_percentage), 0.0) as avg_percentage,
             COUNT(s.id) as student_count
           FROM departments d
           LEFT JOIN students s ON s.department_id = d.id
@@ -2585,11 +2607,11 @@ var dashboardController = {
       const totalFaculty = parseInt(facultyCountRes.rows[0].count, 10);
       const totalDepartments = parseInt(deptCountRes.rows[0].count, 10);
       const totalClasses = parseInt(classCountRes.rows[0].count, 10);
-      const rawOverall = parseFloat(studentsAvgRes.rows[0].avg_percentage || "90.0");
+      const rawOverall = parseFloat(studentsAvgRes.rows[0].avg_percentage || "0.0");
       const overallAttendancePct = parseFloat(rawOverall.toFixed(1));
-      let todayAttendancePct = overallAttendancePct;
-      let presentToday = Math.round(totalStudents * overallAttendancePct / 100);
-      let absentToday = Math.max(0, totalStudents - presentToday);
+      let todayAttendancePct = 0;
+      let presentToday = 0;
+      let absentToday = 0;
       if (latestAttendanceRes.rows.length > 0) {
         const latest = latestAttendanceRes.rows[0];
         todayAttendancePct = parseFloat(parseFloat(latest.attendance_percentage).toFixed(1));
@@ -2613,9 +2635,9 @@ var dashboardController = {
       if (departmentStats.length === 0 || departmentStats.every((d) => d.studentCount === 0)) {
         departmentStats = [
           { name: "Data Science", code: "CSE(DS)", value: overallAttendancePct, studentCount: totalStudents, color: "#2563EB" },
-          { name: "Computer Science", code: "CSE", value: parseFloat((overallAttendancePct - 1.2).toFixed(1)), studentCount: 0, color: "#10B981" },
-          { name: "AI & DS", code: "AI&DS", value: parseFloat((overallAttendancePct - 2.5).toFixed(1)), studentCount: 0, color: "#8B5CF6" },
-          { name: "Others", code: "OTH", value: parseFloat((overallAttendancePct - 3.8).toFixed(1)), studentCount: 0, color: "#F59E0B" }
+          { name: "Computer Science", code: "CSE", value: 0, studentCount: 0, color: "#10B981" },
+          { name: "AI & DS", code: "AI&DS", value: 0, studentCount: 0, color: "#8B5CF6" },
+          { name: "Others", code: "OTH", value: 0, studentCount: 0, color: "#F59E0B" }
         ];
       } else if (departmentStats.length > 4) {
         const top3 = departmentStats.slice(0, 3);
@@ -2624,7 +2646,7 @@ var dashboardController = {
         const othersCount = others.reduce((acc, cur) => acc + cur.studentCount, 0);
         departmentStats = [
           ...top3,
-          { name: "Others", code: "OTH", value: othersAvg || 89.7, studentCount: othersCount, color: "#F59E0B" }
+          { name: "Others", code: "OTH", value: othersAvg || 0, studentCount: othersCount, color: "#F59E0B" }
         ];
       }
       const recentActivities = attendanceRecordsRes.rows.map((r) => {

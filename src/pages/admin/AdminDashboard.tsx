@@ -60,15 +60,15 @@ export const AdminDashboard: React.FC = () => {
     }>;
   }>({
     totalStudents: 72,
-    overallAttendancePct: 89.3,
-    todayAttendancePct: 97.2,
-    presentToday: 70,
-    absentToday: 2,
+    overallAttendancePct: 0.0,
+    todayAttendancePct: 0.0,
+    presentToday: 0,
+    absentToday: 0,
     departmentStats: [
-      { name: 'Data Science', code: 'CSE(DS)', value: 96.2, studentCount: 72, color: '#2563EB' },
-      { name: 'Computer Science', code: 'CSE', value: 93.8, studentCount: 0, color: '#10B981' },
-      { name: 'AI & DS', code: 'AI&DS', value: 91.1, studentCount: 0, color: '#8B5CF6' },
-      { name: 'Others', code: 'OTH', value: 89.7, studentCount: 0, color: '#F59E0B' },
+      { name: 'Data Science', code: 'CSE(DS)', value: 0.0, studentCount: 72, color: '#2563EB' },
+      { name: 'Computer Science', code: 'CSE', value: 0.0, studentCount: 0, color: '#10B981' },
+      { name: 'AI & DS', code: 'AI&DS', value: 0.0, studentCount: 0, color: '#8B5CF6' },
+      { name: 'Others', code: 'OTH', value: 0.0, studentCount: 0, color: '#F59E0B' },
     ],
     recentActivities: [],
   });
@@ -106,6 +106,34 @@ export const AdminDashboard: React.FC = () => {
 
   // Dynamic Trend Chart Data adjusting with live attendance percentages & selected timeframe
   const attendanceTrendData = React.useMemo(() => {
+    if (stats.overallAttendancePct === 0 && stats.todayAttendancePct === 0) {
+      if (timeframe === 'month') {
+        return [
+          { day: 'Week 1', thisWeek: 0, lastWeek: 0 },
+          { day: 'Week 2', thisWeek: 0, lastWeek: 0 },
+          { day: 'Week 3', thisWeek: 0, lastWeek: 0 },
+          { day: 'Week 4', thisWeek: 0, lastWeek: 0 },
+        ];
+      }
+      if (timeframe === 'semester') {
+        return [
+          { day: 'Month 1', thisWeek: 0, lastWeek: 0 },
+          { day: 'Month 2', thisWeek: 0, lastWeek: 0 },
+          { day: 'Month 3', thisWeek: 0, lastWeek: 0 },
+          { day: 'Month 4', thisWeek: 0, lastWeek: 0 },
+        ];
+      }
+      return [
+        { day: 'Mon', thisWeek: 0, lastWeek: 0 },
+        { day: 'Tue', thisWeek: 0, lastWeek: 0 },
+        { day: 'Wed', thisWeek: 0, lastWeek: 0 },
+        { day: 'Thu', thisWeek: 0, lastWeek: 0 },
+        { day: 'Fri', thisWeek: 0, lastWeek: 0 },
+        { day: 'Sat', thisWeek: 0, lastWeek: 0 },
+        { day: 'Sun', thisWeek: 0, lastWeek: 0 },
+      ];
+    }
+
     if (timeframe === 'month') {
       return [
         { day: 'Week 1', thisWeek: Math.max(70, Number((stats.overallAttendancePct - 4.2).toFixed(1))), lastWeek: 82.0 },
@@ -134,13 +162,14 @@ export const AdminDashboard: React.FC = () => {
     ];
   }, [timeframe, stats.todayAttendancePct, stats.overallAttendancePct]);
 
-  // Department Distribution (Donut Chart)
-  const departmentData = [
-    { name: 'Data Science', value: 96.2, color: '#2563EB' },
-    { name: 'Computer Science', value: 93.8, color: '#10B981' },
-    { name: 'AI & DS', value: 91.1, color: '#8B5CF6' },
-    { name: 'Others', value: 89.7, color: '#F59E0B' },
-  ];
+  // Slices for Donut Chart (graceful equal ring when 0.0% Day 1)
+  const pieData = React.useMemo(() => {
+    const allZero = stats.departmentStats.every((d) => d.value === 0);
+    if (allZero) {
+      return stats.departmentStats.map((d) => ({ ...d, chartValue: 25 }));
+    }
+    return stats.departmentStats.map((d) => ({ ...d, chartValue: d.value }));
+  }, [stats.departmentStats]);
 
   return (
     <div className="space-y-6 pb-8">
@@ -188,9 +217,8 @@ export const AdminDashboard: React.FC = () => {
               <p className="text-xs font-medium text-slate-500 mt-0.5">Total Students</p>
             </div>
           </div>
-          <div className="text-xs font-bold text-emerald-600 flex items-center gap-0.5 self-end pb-1">
-            <span>↑</span>
-            <span>+2%</span>
+          <div className="text-xs font-bold text-blue-600 flex items-center gap-0.5 self-end pb-1">
+            <span>Live Enrolled</span>
           </div>
         </div>
 
@@ -208,8 +236,14 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
           <div className="text-xs font-bold text-emerald-600 flex items-center gap-0.5 self-end pb-1">
-            <span>↑</span>
-            <span>+1.2%</span>
+            {stats.overallAttendancePct > 0 ? (
+              <>
+                <span>↑</span>
+                <span>+1.2%</span>
+              </>
+            ) : (
+              <span>Day 1 Ready</span>
+            )}
           </div>
         </div>
 
@@ -229,8 +263,14 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
           <div className="text-xs font-bold text-purple-600 flex items-center gap-0.5 self-end pb-1">
-            <span>↑</span>
-            <span>+0.5%</span>
+            {stats.todayAttendancePct > 0 ? (
+              <>
+                <span>↑</span>
+                <span>+0.5%</span>
+              </>
+            ) : (
+              <span>Pending</span>
+            )}
           </div>
         </div>
 
@@ -248,7 +288,6 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
           <div className="text-xs font-bold text-rose-600 flex items-center gap-0.5 self-end pb-1">
-            <span>↓</span>
             <span>{stats.absentToday > 0 ? `-${stats.absentToday}` : '0'}</span>
           </div>
         </div>
@@ -389,15 +428,15 @@ export const AdminDashboard: React.FC = () => {
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={stats.departmentStats}
+                    data={pieData}
                     cx="50%"
                     cy="50%"
                     innerRadius={50}
                     outerRadius={68}
                     paddingAngle={3}
-                    dataKey="value"
+                    dataKey="chartValue"
                   >
-                    {stats.departmentStats.map((entry, index) => (
+                    {pieData.map((entry, index) => (
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
@@ -537,52 +576,15 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               ))
             ) : (
-              <>
-                {/* Fallback Activity 1 */}
-                <div className="flex items-start gap-3">
-                  <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center flex-shrink-0 mt-0.5">
-                    <CheckCircle2 className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-slate-800 leading-snug">
-                      Attendance marked for B.Tech CSE(DS) - Sec A
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
-                    2 mins ago
-                  </span>
+              <div className="py-6 flex flex-col items-center justify-center text-center">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-2">
+                  <CheckCircle2 className="w-5 h-5" />
                 </div>
-
-                {/* Fallback Activity 2 */}
-                <div className="flex items-start gap-3">
-                  <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center flex-shrink-0 mt-0.5">
-                    <Info className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-slate-800 leading-snug">
-                      Class Teacher assigned: Dr. V. Radhika (CSD0001)
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
-                    5 mins ago
-                  </span>
-                </div>
-
-                {/* Fallback Activity 3 */}
-                <div className="flex items-start gap-3">
-                  <div className="w-6 h-6 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center flex-shrink-0 mt-0.5">
-                    <Bell className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-slate-800 leading-snug">
-                      Daily Attendance Report generated
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
-                    10 mins ago
-                  </span>
-                </div>
-              </>
+                <p className="text-xs font-bold text-slate-800">Day 1 Live System Ready</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Awaiting first live class attendance marking
+                </p>
+              </div>
             )}
           </div>
         </div>
