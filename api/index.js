@@ -346,8 +346,7 @@ async function seedInitialData(db) {
     INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password)
     VALUES 
       ('acc-admin', 'admin', '${adminHash}', 'admin', 'Academic Administrator', 'admin@SANNIDHI .edu', true, false, false),
-      ('acc-fac-csd', 'CSD0001', '${facultyHash}', 'faculty', 'Dr. V. Radhika', 'csd0001@gmail.com', true, false, false),
-      ('acc-fac-1', 'CDS0001', '${facultyHash}', 'faculty', 'Dr. Ramesh Sharma', 'ramesh.sharma@gmail.com', true, false, false)
+      ('acc-fac-csd', 'CSD0001', '${facultyHash}', 'faculty', 'Dr. V. Radhika', 'csd0001@gmail.com', true, false, false)
     ON CONFLICT (username) DO NOTHING;
   `);
   await db.query(`
@@ -405,7 +404,6 @@ async function seedInitialData(db) {
     INSERT INTO faculty (id, user_id, faculty_id, full_name, email, phone_number, department_id, department_name, designation, qualification, account_status, assigned_classes, assigned_subjects, joining_date)
     VALUES 
       ('fac-csd', 'acc-fac-csd', 'CSD0001', 'Dr. V. Radhika', 'csd0001@gmail.com', '9876543212', 'dept-cseds', 'Computer Science & Engineering (Data Science)', 'Professor & HOD', 'Ph.D. in Data Science', 'active', '${csdClasses.replace(/'/g, "''")}', '["sub-ds301","sub-ds302"]', '2019-06-01'),
-      ('fac-1', 'acc-fac-1', 'FAC2021001', 'Dr. Ramesh Sharma', 'ramesh.sharma@gmail.com', '9876543210', 'dept-cse', 'Computer Science & Engineering', 'Professor & HOD', 'Ph.D. in Computer Science', 'active', '${facClasses.replace(/'/g, "''")}', '["sub-cs501","sub-ds301"]', '2018-07-01'),
       ('fac-2', null, 'FAC2021002', 'Prof. Priya Sundaram', 'priya.sundaram@gmail.com', '9876543211', 'dept-cse', 'Computer Science & Engineering', 'Associate Professor', 'M.Tech', 'active', '[]', '["sub-cs503"]', '2020-01-10')
     ON CONFLICT (faculty_id) DO NOTHING;
   `);
