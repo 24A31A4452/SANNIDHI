@@ -5,16 +5,37 @@ export const departmentController = {
   getAll: async (_req: Request, res: Response): Promise<void> => {
     try {
       const pool = getPool();
-      const result = await pool.query('SELECT * FROM departments ORDER BY code ASC');
-      const mapped = result.rows.map((r: any) => ({
+      const [deptRes, stdRes, facRes, clsRes] = await Promise.all([
+        pool.query('SELECT * FROM departments ORDER BY code ASC'),
+        pool.query('SELECT department_id, COUNT(*) as count FROM students GROUP BY department_id'),
+        pool.query('SELECT department_id, COUNT(*) as count FROM faculty GROUP BY department_id'),
+        pool.query('SELECT department_id, COUNT(*) as count FROM classes GROUP BY department_id'),
+      ]);
+
+      const stdMap: Record<string, number> = {};
+      stdRes.rows.forEach((r: any) => {
+        if (r.department_id) stdMap[r.department_id] = parseInt(r.count, 10);
+      });
+
+      const facMap: Record<string, number> = {};
+      facRes.rows.forEach((r: any) => {
+        if (r.department_id) facMap[r.department_id] = parseInt(r.count, 10);
+      });
+
+      const clsMap: Record<string, number> = {};
+      clsRes.rows.forEach((r: any) => {
+        if (r.department_id) clsMap[r.department_id] = parseInt(r.count, 10);
+      });
+
+      const mapped = deptRes.rows.map((r: any) => ({
         id: r.id,
         code: r.code,
         name: r.name,
         description: r.description,
         headOfDepartment: r.head_of_department,
-        studentCount: r.student_count,
-        facultyCount: r.faculty_count,
-        totalClasses: r.total_classes,
+        studentCount: stdMap[r.id] ?? 0,
+        facultyCount: facMap[r.id] ?? 0,
+        totalClasses: clsMap[r.id] ?? 0,
         createdAt: r.created_at,
       }));
       res.json(mapped);

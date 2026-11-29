@@ -3,23 +3,23 @@ import { getPool } from '../config/db';
 
 const DEFAULT_SETTINGS = {
   college: {
-    collegeName: 'National Institute of Engineering & Technology',
-    collegeCode: 'NIET-5001',
-    affiliation: 'Autonomous Institution, Affiliated to State University & AICTE',
-    address: 'Academic Enclave, Campus Road, Bengaluru, Karnataka - 560064',
-    email: 'info@SANNIDHI -institution.edu',
-    phone: '+91 80 2345 6789',
-    website: 'https://SANNIDHI -institution.edu',
-    principalName: 'Dr. S. K. Narayan, Ph.D.',
+    collegeName: 'Pragati Engineering College (Autonomous)',
+    collegeCode: 'PEC-1304',
+    affiliation: 'Approved by AICTE, Permanently Affiliated to JNTUK, NAAC Grade A+',
+    address: '1-378, ADB Road, Surampalem, Near Peddapuram, Kakinada District, Andhra Pradesh - 533437',
+    email: 'principal@pragati.ac.in',
+    phone: '+91 8852 252233',
+    website: 'https://pragati.ac.in',
+    principalName: 'Dr. K. Satyanarayana',
   },
   academicYears: [
     {
-      id: 'ay-24-25',
-      yearLabel: '2024-2025',
+      id: 'ay-26-27',
+      yearLabel: '2026-2027',
       isCurrent: true,
       term: 'Odd Semester',
-      startDate: '2024-08-01',
-      endDate: '2024-12-20',
+      startDate: '2026-08-01',
+      endDate: '2026-12-20',
     },
   ],
   attendanceRules: {
@@ -27,18 +27,19 @@ const DEFAULT_SETTINGS = {
     shortageWarningThresholdPercentage: 65.0,
     presentDeltaPercentage: 0.8,
     absentDeltaPercentage: -2.5,
-    calculationMode: 'percentage_weighted',
+    calculationMode: 'hybrid_daily',
     allowLateMarkingDays: 2,
     crMarkingAllowed: true,
   },
   periods: [
-    { periodNumber: 1, name: 'Period 1', startTime: '09:00 AM', endTime: '09:50 AM', isBreak: false },
-    { periodNumber: 2, name: 'Period 2', startTime: '09:55 AM', endTime: '10:45 AM', isBreak: false },
-    { periodNumber: 3, name: 'Tea Break', startTime: '10:45 AM', endTime: '11:00 AM', isBreak: true },
-    { periodNumber: 4, name: 'Period 3', startTime: '11:00 AM', endTime: '11:50 AM', isBreak: false },
-    { periodNumber: 5, name: 'Period 4', startTime: '11:55 AM', endTime: '12:45 PM', isBreak: false },
-    { periodNumber: 6, name: 'Lunch Break', startTime: '12:45 PM', endTime: '01:30 PM', isBreak: true },
-    { periodNumber: 7, name: 'Period 5', startTime: '01:30 PM', endTime: '02:20 PM', isBreak: false },
+    { periodNumber: 1, name: 'Period 1', startTime: '09:30 AM', endTime: '10:20 AM', isBreak: false },
+    { periodNumber: 2, name: 'Period 2', startTime: '10:20 AM', endTime: '11:10 AM', isBreak: false },
+    { periodNumber: 3, name: 'Tea Break', startTime: '11:10 AM', endTime: '11:20 AM', isBreak: true },
+    { periodNumber: 4, name: 'Period 3', startTime: '11:20 AM', endTime: '12:10 PM', isBreak: false },
+    { periodNumber: 5, name: 'Period 4', startTime: '12:10 PM', endTime: '01:00 PM', isBreak: false },
+    { periodNumber: 6, name: 'Lunch Break', startTime: '01:00 PM', endTime: '01:50 PM', isBreak: true },
+    { periodNumber: 7, name: 'Period 5', startTime: '01:50 PM', endTime: '02:40 PM', isBreak: false },
+    { periodNumber: 8, name: 'Period 6', startTime: '02:40 PM', endTime: '03:30 PM', isBreak: false },
   ],
 };
 
@@ -48,6 +49,10 @@ export const settingsController = {
       const pool = getPool();
       const result = await pool.query("SELECT value FROM settings WHERE key = 'system_settings'");
       if (result.rows.length === 0) {
+        await pool.query(
+          "INSERT INTO settings (key, value) VALUES ('system_settings', $1) ON CONFLICT (key) DO NOTHING",
+          [JSON.stringify(DEFAULT_SETTINGS)]
+        );
         res.json(DEFAULT_SETTINGS);
         return;
       }

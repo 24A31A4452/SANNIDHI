@@ -33,6 +33,7 @@ export const StudentDashboard: React.FC = () => {
   const [student, setStudent] = useState<Student | null>(null);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [historyRecords, setHistoryRecords] = useState<any[]>([]);
+  const [allAttendanceRecords, setAllAttendanceRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
@@ -73,6 +74,7 @@ export const StudentDashboard: React.FC = () => {
 
         setStudent(me);
         if (subs && subs.length > 0) setSubjects(subs);
+        setAllAttendanceRecords(records || []);
 
         // Filter student's entries
         const mySessions: any[] = [];
@@ -100,11 +102,11 @@ export const StudentDashboard: React.FC = () => {
     fetchStudentData();
   }, [user]);
 
-  const percentage = student?.attendancePercentage || 0;
+  const percentage = student?.attendancePercentage ?? 0.0;
   const badgeInfo = getAttendanceStatusBadge(percentage);
-  const totalClasses = student?.totalClasses || 48;
-  const attendedClasses = student?.attendedClasses || 42;
-  const absentClasses = totalClasses - attendedClasses;
+  const totalClasses = student?.totalClasses ?? 0;
+  const attendedClasses = student?.attendedClasses ?? 0;
+  const absentClasses = Math.max(0, totalClasses - attendedClasses);
 
   return (
     <div className="space-y-6">
@@ -244,9 +246,21 @@ export const StudentDashboard: React.FC = () => {
         }
       >
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {subjects.map((sub, idx) => {
-            const subPct = percentage > 0 ? Number(percentage.toFixed(1)) : 0.0;
-            const subAttended = Math.round(((student?.attendedClasses || 0) / Math.max(1, subjects.length)));
+          {subjects.map((sub) => {
+            const subRecords = allAttendanceRecords.filter(
+              (r) => r.subjectId === sub.id || r.subjectCode === sub.subjectCode
+            );
+            const subTotal = subRecords.length;
+            let subAttended = 0;
+            subRecords.forEach((r) => {
+              const e = r.entries?.find(
+                (entry: any) =>
+                  entry.studentId === student?.id ||
+                  entry.rollNumber?.toUpperCase() === student?.rollNumber?.toUpperCase()
+              );
+              if (e?.status === 'present') subAttended++;
+            });
+            const subPct = subTotal > 0 ? Number(((subAttended / subTotal) * 100).toFixed(1)) : 0.0;
             return (
               <div
                 key={sub.id}
@@ -274,7 +288,7 @@ export const StudentDashboard: React.FC = () => {
 
                 <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-500">
                   <span>{subAttended} attended</span>
-                  <span>16 total sessions</span>
+                  <span>{subTotal} total sessions</span>
                 </div>
               </div>
             );

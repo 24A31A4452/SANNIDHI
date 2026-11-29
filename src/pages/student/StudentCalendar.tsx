@@ -8,7 +8,7 @@ import { studentApi } from '../../services/api/studentApi';
 
 export const StudentCalendar: React.FC = () => {
   const { user } = useAuth();
-  const [currentDate, setCurrentDate] = useState<Date>(new Date(2024, 10, 1)); // Nov 2024
+  const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [markedDates, setMarkedDates] = useState<Record<string, { status: 'present' | 'absent' | 'partial'; count: number }>>({});
 
   useEffect(() => {
@@ -16,9 +16,10 @@ export const StudentCalendar: React.FC = () => {
     const loadStudentCalendar = async () => {
       const records = await attendanceApi.getRecords();
       const dateStatusMap: Record<string, { present: number; absent: number }> = {};
+      const myRoll = (user?.rollNumber || user?.username || '').toUpperCase();
 
       records.forEach((r) => {
-        const myEntry = r.entries.find((e) => e.rollNumber === user?.username || e.rollNumber === '21CS001');
+        const myEntry = r.entries.find((e) => e.rollNumber?.toUpperCase() === myRoll);
         if (myEntry) {
           if (!dateStatusMap[r.date]) {
             dateStatusMap[r.date] = { present: 0, absent: 0 };

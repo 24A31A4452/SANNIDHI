@@ -371,6 +371,11 @@ async function runMigrations(db: any) {
     -- Passwords Configuration: Admin = PEC@1234!, Faculty 1st login = DS@PRAG
     UPDATE users SET password_hash = '${bcrypt.hashSync('PEC@1234!', 10)}' WHERE username = 'admin';
     UPDATE users SET password_hash = '${bcrypt.hashSync('DS@PRAG', 10)}', is_first_login = true, must_change_password = true WHERE role = 'faculty';
+
+    -- Synchronize department counters to match live faculty & student records
+    UPDATE departments SET student_count = 72, faculty_count = 1, total_classes = 1 WHERE code = 'CSE(DS)';
+    UPDATE departments SET student_count = 0, faculty_count = 1, total_classes = 1 WHERE code = 'CSE';
+    UPDATE departments SET student_count = 0, faculty_count = 0, total_classes = 0 WHERE code != 'CSE(DS)' AND code != 'CSE';
   `);
 
   // Day 1 Clean Slate Reset: clear dummy test records and reset student counters once
@@ -412,12 +417,12 @@ async function seedInitialData(db: any) {
   await db.query(`
     INSERT INTO departments (id, code, name, description, head_of_department, student_count, faculty_count, total_classes)
     VALUES 
-      ('dept-cseds', 'CSE(DS)', 'Computer Science & Engineering (Data Science)', 'Department of CSE - Data Science & Advanced AI', 'Dr. V. Radhika', 72, 8, 2),
-      ('dept-cse', 'CSE', 'Computer Science & Engineering', 'Department of Computer Science and Engineering & AI', 'Dr. Ramesh Sharma', 180, 12, 6),
-      ('dept-ece', 'ECE', 'Electronics & Communication Engineering', 'Department of Electronics and VLSI Design', 'Dr. Ananya Mukherjee', 150, 10, 4),
-      ('dept-it', 'IT', 'Information Technology', 'Department of Cloud Computing & Software Architecture', 'Dr. Rajesh Kulkarni', 120, 8, 4),
-      ('dept-mech', 'MECH', 'Mechanical Engineering', 'Department of Mechanical & Robotics Design', 'Prof. Vikram Joshi', 110, 9, 4),
-      ('dept-civil', 'CIVIL', 'Civil Engineering', 'Department of Structural & Environmental Engineering', 'Dr. Meera Sundar', 80, 6, 2)
+      ('dept-cseds', 'CSE(DS)', 'Computer Science & Engineering (Data Science)', 'Department of CSE - Data Science & Advanced AI', 'Dr. V. Radhika', 72, 1, 1),
+      ('dept-cse', 'CSE', 'Computer Science & Engineering', 'Department of Computer Science and Engineering & AI', 'Dr. Ramesh Sharma', 0, 1, 1),
+      ('dept-ece', 'ECE', 'Electronics & Communication Engineering', 'Department of Electronics and VLSI Design', 'Dr. Ananya Mukherjee', 0, 0, 0),
+      ('dept-it', 'IT', 'Information Technology', 'Department of Cloud Computing & Software Architecture', 'Dr. Rajesh Kulkarni', 0, 0, 0),
+      ('dept-mech', 'MECH', 'Mechanical Engineering', 'Department of Mechanical & Robotics Design', 'Prof. Vikram Joshi', 0, 0, 0),
+      ('dept-civil', 'CIVIL', 'Civil Engineering', 'Department of Structural & Environmental Engineering', 'Dr. Meera Sundar', 0, 0, 0)
     ON CONFLICT (code) DO NOTHING;
   `);
 

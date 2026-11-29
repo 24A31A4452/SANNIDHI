@@ -7,39 +7,163 @@ import {
   Shield,
   Save,
   CheckCircle2,
+  AlertCircle,
   User,
   Key,
+  Plus,
+  Trash2,
 } from 'lucide-react';
-import { SystemSettings } from '../../types/settings';
+import { SystemSettings, PeriodSetting } from '../../types/settings';
 import { settingsApi } from '../../services/api/settingsApi';
+import { authApi } from '../../services/api/authApi';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 
+const DEFAULT_SETTINGS: SystemSettings = {
+  college: {
+    collegeName: 'Pragati Engineering College (Autonomous)',
+    collegeCode: 'PEC-1304',
+    affiliation: 'Approved by AICTE, Permanently Affiliated to JNTUK, NAAC Grade A+',
+    address: '1-378, ADB Road, Surampalem, Near Peddapuram, Kakinada District, Andhra Pradesh - 533437',
+    email: 'principal@pragati.ac.in',
+    phone: '+91 8852 252233',
+    website: 'https://pragati.ac.in',
+    principalName: 'Dr. K. Satyanarayana',
+  },
+  academicYears: [
+    {
+      id: 'ay-26-27',
+      yearLabel: '2026-2027',
+      isCurrent: true,
+      term: 'Odd Semester',
+      startDate: '2026-08-01',
+      endDate: '2026-12-20',
+    },
+  ],
+  attendanceRules: {
+    minimumThresholdPercentage: 75.0,
+    shortageWarningThresholdPercentage: 65.0,
+    presentDeltaPercentage: 0.8,
+    absentDeltaPercentage: -2.5,
+    calculationMode: 'percentage_weighted',
+    allowLateMarkingDays: 2,
+    crMarkingAllowed: true,
+  },
+  periods: [
+    { periodNumber: 1, name: 'Period 1', startTime: '09:30 AM', endTime: '10:20 AM', isBreak: false },
+    { periodNumber: 2, name: 'Period 2', startTime: '10:20 AM', endTime: '11:10 AM', isBreak: false },
+    { periodNumber: 3, name: 'Tea Break', startTime: '11:10 AM', endTime: '11:20 AM', isBreak: true },
+    { periodNumber: 4, name: 'Period 3', startTime: '11:20 AM', endTime: '12:10 PM', isBreak: false },
+    { periodNumber: 5, name: 'Period 4', startTime: '12:10 PM', endTime: '01:00 PM', isBreak: false },
+    { periodNumber: 6, name: 'Lunch Break', startTime: '01:00 PM', endTime: '01:50 PM', isBreak: true },
+    { periodNumber: 7, name: 'Period 5', startTime: '01:50 PM', endTime: '02:40 PM', isBreak: false },
+    { periodNumber: 8, name: 'Period 6', startTime: '02:40 PM', endTime: '03:30 PM', isBreak: false },
+  ],
+};
+
 export const SettingsPage: React.FC = () => {
-  const [settings, setSettings] = useState<SystemSettings | null>(null);
+  const [settings, setSettings] = useState<SystemSettings>(DEFAULT_SETTINGS);
   const [activeTab, setActiveTab] = useState<'college' | 'attendance' | 'academic' | 'periods' | 'profile'>('college');
   const [isSaving, setIsSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Security & Password Form States
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordSuccess, setPasswordSuccess] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   useEffect(() => {
-    settingsApi.getSettings().then(setSettings);
+    let isMounted = true;
+    settingsApi
+      .getSettings()
+      .then((data) => {
+        if (isMounted && data && data.college) {
+          setSettings({
+            college: { ...DEFAULT_SETTINGS.college, ...data.college },
+            academicYears: data.academicYears && data.academicYears.length > 0 ? data.academicYears : DEFAULT_SETTINGS.academicYears,
+            attendanceRules: { ...DEFAULT_SETTINGS.attendanceRules, ...data.attendanceRules },
+            periods: data.periods && data.periods.length > 0 ? data.periods : DEFAULT_SETTINGS.periods,
+          });
+        }
+      })
+      .catch((err) => {
+        console.warn('Could not load remote settings, using institutional defaults:', err);
+      });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const handleSave = async () => {
-    if (!settings) return;
     setIsSaving(true);
+    setSaveError(null);
     try {
       await settingsApi.updateSettings(settings);
       setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 3000);
+      setTimeout(() => setSavedSuccess(false), 3500);
+    } catch (err: any) {
+      setSaveError(err.response?.data?.error || err.message || 'Failed to save settings.');
     } finally {
       setIsSaving(false);
     }
   };
 
-  if (!settings) {
-    return <div className="p-8 text-center text-xs text-slate-500">Loading settings...</div>;
-  }
+  const handlePasswordUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError(null);
+    setPasswordSuccess(false);
+
+    if (!newPassword || newPassword.length < 6) {
+      setPasswordError('New password must be at least 6 characters long.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('New password and confirmation password do not match.');
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      await authApi.changePassword(currentPassword, newPassword);
+      setPasswordSuccess(true);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setTimeout(() => setPasswordSuccess(false), 4000);
+    } catch (err: any) {
+      setPasswordError(err.response?.data?.error || err.message || 'Failed to update password.');
+    } finally {
+      setIsChangingPassword(false);
+    }
+  };
+
+  const handleAddPeriod = () => {
+    const nextNum = (settings.periods.length || 0) + 1;
+    const newPeriod: PeriodSetting = {
+      periodNumber: nextNum,
+      name: `Period ${nextNum}`,
+      startTime: '03:30 PM',
+      endTime: '04:20 PM',
+      isBreak: false,
+    };
+    setSettings({
+      ...settings,
+      periods: [...settings.periods, newPeriod],
+    });
+  };
+
+  const handleRemovePeriod = (idx: number) => {
+    const updated = settings.periods.filter((_, i) => i !== idx);
+    setSettings({
+      ...settings,
+      periods: updated,
+    });
+  };
 
   return (
     <div className="space-y-6">
@@ -54,8 +178,13 @@ export const SettingsPage: React.FC = () => {
         </div>
         <div className="flex items-center gap-3">
           {savedSuccess && (
-            <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1">
+            <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
               <CheckCircle2 className="w-4 h-4" /> Settings updated
+            </span>
+          )}
+          {saveError && (
+            <span className="text-xs font-semibold text-rose-600 flex items-center gap-1 bg-rose-50 px-2.5 py-1 rounded-md border border-rose-200">
+              <AlertCircle className="w-4 h-4" /> {saveError}
             </span>
           )}
           <Button
@@ -77,7 +206,7 @@ export const SettingsPage: React.FC = () => {
           { id: 'attendance', label: 'Attendance Calculation Rules', icon: Sliders },
           { id: 'academic', label: 'Academic Year & Terms', icon: Calendar },
           { id: 'periods', label: 'Period Timetable Schedule', icon: Clock },
-          { id: 'profile', label: 'User Profile & Security', icon: User },
+          { id: 'profile', label: 'Security & Passwords', icon: User },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
@@ -112,7 +241,7 @@ export const SettingsPage: React.FC = () => {
                     college: { ...settings.college, collegeName: e.target.value },
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900 font-medium"
               />
             </div>
 
@@ -127,7 +256,7 @@ export const SettingsPage: React.FC = () => {
                     college: { ...settings.college, collegeCode: e.target.value },
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono uppercase"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono uppercase text-slate-900"
               />
             </div>
 
@@ -142,7 +271,7 @@ export const SettingsPage: React.FC = () => {
                     college: { ...settings.college, affiliation: e.target.value },
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900"
               />
             </div>
 
@@ -157,7 +286,7 @@ export const SettingsPage: React.FC = () => {
                     college: { ...settings.college, address: e.target.value },
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900"
               />
             </div>
 
@@ -172,7 +301,7 @@ export const SettingsPage: React.FC = () => {
                     college: { ...settings.college, email: e.target.value },
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900"
               />
             </div>
 
@@ -187,7 +316,7 @@ export const SettingsPage: React.FC = () => {
                     college: { ...settings.college, phone: e.target.value },
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900"
               />
             </div>
 
@@ -202,7 +331,7 @@ export const SettingsPage: React.FC = () => {
                     college: { ...settings.college, principalName: e.target.value },
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900 font-medium"
               />
             </div>
 
@@ -217,28 +346,28 @@ export const SettingsPage: React.FC = () => {
                     college: { ...settings.college, website: e.target.value },
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900 font-mono"
               />
             </div>
           </div>
         </Card>
       )}
 
-      {/* Tab: Attendance Calculation Rules (Phase 11) */}
+      {/* Tab: Attendance Calculation Rules */}
       {activeTab === 'attendance' && (
         <Card
-          title="Centralized Attendance Calculation Rules (Phase 11)"
-          subtitle="Configure statutory percentage thresholds and weighting factors"
+          title="Centralized Attendance Calculation Rules"
+          subtitle="Configure statutory percentage thresholds, daily scores, and weighting factors"
         >
           <div className="space-y-4 text-xs">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                 <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
-                  Configured Project Weighting
+                  Configured Scoring System
                 </h4>
                 <div>
-                  <label className="block text-slate-600 mb-1">
-                    Present Bonus Point (Points added per present lecture)
+                  <label className="block text-slate-600 mb-1 font-semibold">
+                    Present Daily Multiplier (Formula factor per attended period)
                   </label>
                   <input
                     type="number"
@@ -249,18 +378,18 @@ export const SettingsPage: React.FC = () => {
                         ...settings,
                         attendanceRules: {
                           ...settings.attendanceRules,
-                          presentDeltaPercentage: parseFloat(e.target.value),
+                          presentDeltaPercentage: parseFloat(e.target.value) || 0.8,
                         },
                       })
                     }
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono font-bold text-emerald-700"
                   />
-                  <p className="text-[11px] text-slate-400 mt-0.5">Initial project rule: +0.8 points</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">SANNIDHI  System rule: (Present / Conducted) × 0.8</p>
                 </div>
 
                 <div>
-                  <label className="block text-slate-600 mb-1">
-                    Absent Penalty (Points deducted per absent lecture)
+                  <label className="block text-slate-600 mb-1 font-semibold">
+                    Full-Day Absent Deduction (Points deducted once per absent day)
                   </label>
                   <input
                     type="number"
@@ -271,13 +400,13 @@ export const SettingsPage: React.FC = () => {
                         ...settings,
                         attendanceRules: {
                           ...settings.attendanceRules,
-                          absentDeltaPercentage: parseFloat(e.target.value),
+                          absentDeltaPercentage: parseFloat(e.target.value) || -2.5,
                         },
                       })
                     }
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono font-bold text-rose-700"
                   />
-                  <p className="text-[11px] text-slate-400 mt-0.5">Initial project rule: -2.5 points</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">Deduct 2.5 percentage points once when absent for all periods</p>
                 </div>
               </div>
 
@@ -286,7 +415,7 @@ export const SettingsPage: React.FC = () => {
                   Statutory Compliance Thresholds
                 </h4>
                 <div>
-                  <label className="block text-slate-600 mb-1">
+                  <label className="block text-slate-600 mb-1 font-semibold">
                     Minimum Attendance Requirement for Exam Hall Ticket (%)
                   </label>
                   <input
@@ -297,7 +426,7 @@ export const SettingsPage: React.FC = () => {
                         ...settings,
                         attendanceRules: {
                           ...settings.attendanceRules,
-                          minimumThresholdPercentage: parseFloat(e.target.value),
+                          minimumThresholdPercentage: parseFloat(e.target.value) || 75.0,
                         },
                       })
                     }
@@ -307,7 +436,7 @@ export const SettingsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-slate-600 mb-1">
+                  <label className="block text-slate-600 mb-1 font-semibold">
                     Critical Shortage Warning Line (%)
                   </label>
                   <input
@@ -318,7 +447,7 @@ export const SettingsPage: React.FC = () => {
                         ...settings,
                         attendanceRules: {
                           ...settings.attendanceRules,
-                          shortageWarningThresholdPercentage: parseFloat(e.target.value),
+                          shortageWarningThresholdPercentage: parseFloat(e.target.value) || 65.0,
                         },
                       })
                     }
@@ -358,25 +487,27 @@ export const SettingsPage: React.FC = () => {
       {activeTab === 'academic' && (
         <Card title="Academic Calendars & Semesters" subtitle="Active terms and semester cycles">
           <div className="space-y-3">
-            {settings.academicYears.map((ay) => (
+            {settings.academicYears.map((ay, idx) => (
               <div
-                key={ay.id}
-                className="p-3.5 rounded-xl border border-slate-200 bg-white flex items-center justify-between text-xs"
+                key={ay.id || idx}
+                className="p-3.5 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
               >
                 <div>
                   <span className="font-bold text-slate-900 text-sm">{ay.yearLabel}</span>
-                  <span className="text-slate-400 ml-2">({ay.term})</span>
+                  <span className="text-slate-500 ml-2">({ay.term})</span>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {ay.startDate} to {ay.endDate}
                   </p>
                 </div>
-                {ay.isCurrent ? (
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                    Active Session
-                  </span>
-                ) : (
-                  <span className="text-slate-400 text-xs">Archived</span>
-                )}
+                <div className="flex items-center gap-2">
+                  {ay.isCurrent ? (
+                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      Active Session
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 text-xs">Archived</span>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -385,57 +516,135 @@ export const SettingsPage: React.FC = () => {
 
       {/* Tab: Periods */}
       {activeTab === 'periods' && (
-        <Card title="Timetable Period Specifications" subtitle="College bell timings and lecture intervals">
+        <Card
+          title="Timetable Period Specifications"
+          subtitle="College bell timings and lecture intervals"
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleAddPeriod}
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+            >
+              Add Period
+            </Button>
+          }
+        >
           <div className="divide-y divide-slate-100 text-xs">
-            {settings.periods.map((p) => (
-              <div key={p.periodNumber} className="py-2.5 flex items-center justify-between">
+            {settings.periods.map((p, idx) => (
+              <div key={idx} className="py-2.5 flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-3">
                   <span className="w-8 font-mono font-bold text-slate-400">P{p.periodNumber}</span>
-                  <span className={`font-semibold ${p.isBreak ? 'text-amber-700' : 'text-slate-800'}`}>
-                    {p.name}
-                  </span>
+                  <input
+                    type="text"
+                    value={p.name}
+                    onChange={(e) => {
+                      const updated = [...settings.periods];
+                      updated[idx].name = e.target.value;
+                      setSettings({ ...settings, periods: updated });
+                    }}
+                    className={`font-semibold border border-transparent hover:border-slate-300 focus:border-blue-500 rounded px-1.5 py-0.5 ${
+                      p.isBreak ? 'text-amber-700 bg-amber-50/50' : 'text-slate-800'
+                    }`}
+                  />
                 </div>
-                <span className="font-mono text-slate-600">
-                  {p.startTime} - {p.endTime}
-                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={p.startTime}
+                    onChange={(e) => {
+                      const updated = [...settings.periods];
+                      updated[idx].startTime = e.target.value;
+                      setSettings({ ...settings, periods: updated });
+                    }}
+                    className="w-24 text-center font-mono text-slate-700 border border-slate-200 rounded px-1 py-0.5 text-xs"
+                  />
+                  <span className="text-slate-400">-</span>
+                  <input
+                    type="text"
+                    value={p.endTime}
+                    onChange={(e) => {
+                      const updated = [...settings.periods];
+                      updated[idx].endTime = e.target.value;
+                      setSettings({ ...settings, periods: updated });
+                    }}
+                    className="w-24 text-center font-mono text-slate-700 border border-slate-200 rounded px-1 py-0.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleRemovePeriod(idx)}
+                    className="p-1 text-slate-400 hover:text-rose-600 transition"
+                    title="Remove period"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
         </Card>
       )}
 
-      {/* Tab: Profile */}
+      {/* Tab: Profile & Security */}
       {activeTab === 'profile' && (
-        <Card title="Security & Personal Credentials" subtitle="Update portal credentials and security settings">
-          <div className="space-y-4 max-w-md text-xs">
+        <Card title="Security & Personal Credentials" subtitle="Update portal credentials and master administrative password">
+          <form onSubmit={handlePasswordUpdate} className="space-y-4 max-w-md text-xs">
+            {passwordSuccess && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg flex items-center gap-2 font-medium">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                Password updated successfully!
+              </div>
+            )}
+            {passwordError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg flex items-center gap-2 font-medium">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                {passwordError}
+              </div>
+            )}
+
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Current Password</label>
               <input
                 type="password"
-                placeholder="••••••••"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Current password"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900"
               />
             </div>
+
             <div>
               <label className="block font-semibold text-slate-700 mb-1">New Password</label>
               <input
                 type="password"
-                placeholder="Minimum 8 characters with letters & numbers"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Minimum 6 characters"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900"
               />
             </div>
+
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Confirm New Password</label>
               <input
                 type="password"
-                placeholder="••••••••"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Repeat new password"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900"
               />
             </div>
-            <Button variant="secondary" size="sm">
+
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              isLoading={isChangingPassword}
+              leftIcon={<Key className="w-4 h-4" />}
+            >
               Update Password
             </Button>
-          </div>
+          </form>
         </Card>
       )}
     </div>
