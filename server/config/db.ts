@@ -9,6 +9,10 @@ const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || pro
 let pool: any;
 let isRealPostgres = false;
 
+export function isUsingRealPostgres(): boolean {
+  return isRealPostgres;
+}
+
 const DB_STORAGE_FILE = path.resolve(process.cwd(), 'server', 'data', 'database_state.json');
 const PERSISTED_TABLES = [
   'departments',

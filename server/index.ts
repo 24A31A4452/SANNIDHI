@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import apiRoutes from './routes/apiRoutes';
-import { initDb } from './config/db';
+import { initDb, isUsingRealPostgres } from './config/db';
 
 dotenv.config();
 
@@ -44,7 +44,8 @@ app.get(['/api/health', '/health', '/api'], (_req, res) => {
   res.json({
     status: 'online',
     service: 'SANNIDHI Node.js + Express Backend',
-    database: 'PostgreSQL Relational DB',
+    database: isUsingRealPostgres() ? 'External Cloud PostgreSQL (Permanent Storage Active)' : 'PostgreSQL Relational DB',
+    storageMode: isUsingRealPostgres() ? 'cloud_persistent' : 'in_memory_ephemeral',
     timestamp: new Date().toISOString(),
   });
 });

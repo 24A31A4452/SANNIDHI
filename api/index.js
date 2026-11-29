@@ -18,6 +18,9 @@ import path from "path";
 var DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL;
 var pool;
 var isRealPostgres = false;
+function isUsingRealPostgres() {
+  return isRealPostgres;
+}
 var DB_STORAGE_FILE = path.resolve(process.cwd(), "server", "data", "database_state.json");
 var PERSISTED_TABLES = [
   "departments",
@@ -2382,7 +2385,8 @@ app.get(["/api/health", "/health", "/api"], (_req, res) => {
   res.json({
     status: "online",
     service: "SANNIDHI Node.js + Express Backend",
-    database: "PostgreSQL Relational DB",
+    database: isUsingRealPostgres() ? "External Cloud PostgreSQL (Permanent Storage Active)" : "PostgreSQL Relational DB",
+    storageMode: isUsingRealPostgres() ? "cloud_persistent" : "in_memory_ephemeral",
     timestamp: (/* @__PURE__ */ new Date()).toISOString()
   });
 });
