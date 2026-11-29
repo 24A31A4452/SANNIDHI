@@ -25,7 +25,7 @@ const PERSISTED_TABLES = [
 let saveTimeout: any = null;
 
 export async function persistDatabaseToDisk() {
-  if (isRealPostgres || !pool) return;
+  if (isRealPostgres || !pool || process.env.VERCEL) return;
   try {
     const data: Record<string, any[]> = {};
     for (const table of PERSISTED_TABLES) {
@@ -42,12 +42,12 @@ export async function persistDatabaseToDisk() {
     }
     fs.writeFileSync(DB_STORAGE_FILE, JSON.stringify(data, null, 2), 'utf8');
   } catch (err) {
-    console.error('⚠️ Failed to persist database state to disk:', err);
+    console.warn('⚠️ Could not write database state to disk:', err);
   }
 }
 
 export function scheduleDiskSave() {
-  if (isRealPostgres) return;
+  if (isRealPostgres || process.env.VERCEL) return;
   if (saveTimeout) clearTimeout(saveTimeout);
   saveTimeout = setTimeout(() => {
     persistDatabaseToDisk();
@@ -127,7 +127,7 @@ export async function initDb(): Promise<any> {
 
   // Check if persistent disk storage exists
   let restored = false;
-  if (fs.existsSync(DB_STORAGE_FILE)) {
+  if (!process.env.VERCEL && fs.existsSync(DB_STORAGE_FILE)) {
     try {
       console.log('📂 Restoring database state from disk storage (data/database_state.json)...');
       const raw = fs.readFileSync(DB_STORAGE_FILE, 'utf8');
@@ -154,7 +154,9 @@ export async function initDb(): Promise<any> {
 
   if (!restored) {
     await seedInitialData(pool);
-    await persistDatabaseToDisk();
+    if (!process.env.VERCEL) {
+      await persistDatabaseToDisk();
+    }
   }
 
   return pool;

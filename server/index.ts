@@ -34,7 +34,7 @@ app.use(async (_req, _res, next) => {
 });
 
 // API Status & Health Check
-app.get('/api/health', (_req, res) => {
+app.get(['/api/health', '/health'], (_req, res) => {
   res.json({
     status: 'online',
     service: 'SANNIDHI Node.js + Express Backend',
@@ -43,8 +43,9 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Mount Centralized REST API Router
+// Mount Centralized REST API Router on both /api and root (for serverless environments)
 app.use('/api', apiRoutes);
+app.use('/', apiRoutes);
 
 // Global Error Handler
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
