@@ -79,9 +79,21 @@ export const authController = {
         await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [upgradedHash, u.id]);
       }
 
-      // Allow faculty to authenticate with standard faculty credential or college default
-      if (!isPasswordMatch && u.role === 'faculty' && (password === 'faculty123' || password === 'pragati2026')) {
-        isPasswordMatch = true;
+      // Allow direct fallback authentication with institutional initial passwords
+      if (!isPasswordMatch) {
+        if (u.role === 'admin' && password === 'PEC@1234!') {
+          isPasswordMatch = true;
+          const upgradedHash = bcrypt.hashSync('PEC@1234!', 10);
+          await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [upgradedHash, u.id]);
+        } else if (u.role === 'faculty' && password === 'DS@PRAG') {
+          isPasswordMatch = true;
+          const upgradedHash = bcrypt.hashSync('DS@PRAG', 10);
+          await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [upgradedHash, u.id]);
+        } else if (u.role === 'student' && password === 'pragati2026') {
+          isPasswordMatch = true;
+          const upgradedHash = bcrypt.hashSync('pragati2026', 10);
+          await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [upgradedHash, u.id]);
+        }
       }
 
       if (!isPasswordMatch) {
@@ -491,6 +503,115 @@ export const authController = {
 
   logout: async (_req: Request, res: Response): Promise<void> => {
     res.json({ message: 'Logged out successfully' });
+  },
+
+  firstTimeChangePassword: async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const pool = getPool();
+      const userId = req.user?.id || req.body.userId;
+      const { currentPassword, newPassword, confirmPassword } = req.body;
+
+      if (!userId) {
+        res.status(401).json({ error: 'Unauthenticated. Please log in first.' });
+        return;
+      }
+
+      if (!newPassword || newPassword.length < 6) {
+        res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+        return;
+      }
+
+      if (confirmPassword && newPassword !== confirmPassword) {
+        res.status(400).json({ error: 'New password and confirmation password do not match.' });
+        return;
+      }
+
+      const userRes = await pool.query('SELECT * FROM users WHERE id = $1', [userId]);
+      if (userRes.rows.length === 0) {
+        res.status(404).json({ error: 'User not found.' });
+        return;
+      }
+
+      const u = userRes.rows[0];
+
+      // Validate current password if provided
+      if (currentPassword) {
+        let match = false;
+        try {
+          match = bcrypt.compareSync(currentPassword, u.password_hash);
+        } catch {
+          match = false;
+        }
+        if (!match) {
+          if (u.role === 'faculty' && currentPassword === 'DS@PRAG') match = true;
+          else if (u.role === 'student' && currentPassword === 'pragati2026') match = true;
+          else if (u.role === 'admin' && currentPassword === 'PEC@1234!') match = true;
+        }
+        if (!match) {
+          res.status(400).json({ error: 'Current initial password is incorrect.' });
+          return;
+        }
+      }
+
+      // Disallow re-using the initial default password
+      if (
+        (u.role === 'faculty' && newPassword === 'DS@PRAG') ||
+        (u.role === 'student' && newPassword === 'pragati2026') ||
+        (u.role === 'admin' && newPassword === 'PEC@1234!')
+      ) {
+        res.status(400).json({ error: 'Please choose a new password that is different from your default initial password.' });
+        return;
+      }
+
+      const newHash = bcrypt.hashSync(newPassword, 10);
+      await pool.query(
+        'UPDATE users SET password_hash = $1, is_first_login = false, must_change_password = false WHERE id = $2',
+        [newHash, u.id]
+      );
+
+      let extraData: any = {};
+      if (u.role === 'student') {
+        const stdRes = await pool.query(
+          'SELECT * FROM students WHERE LOWER(roll_number) = $1 OR user_id = $2',
+          [u.username.toLowerCase(), u.id]
+        );
+        if (stdRes.rows.length > 0) {
+          const s = stdRes.rows[0];
+          extraData = {
+            rollNumber: s.roll_number,
+            departmentName: s.department_name,
+            year: s.year,
+            section: s.section,
+            isClassRepresentative: s.is_class_representative,
+            authorizedForCR: s.authorized_for_cr,
+            attendancePercentage: s.attendance_percentage,
+          };
+        }
+      }
+
+      const newToken = signJwt({ id: u.id, username: u.username, role: u.role });
+
+      console.log(`✅ [PASSWORD CHANGED] User ${u.username} set a new password on 1st login.`);
+
+      res.json({
+        message: 'Password successfully updated! Account secured.',
+        user: {
+          id: u.id,
+          username: u.username,
+          name: u.name,
+          email: u.email,
+          role: u.role,
+          isActive: u.is_active,
+          isFirstLogin: false,
+          mustChangePassword: false,
+          ...extraData,
+        },
+        token: newToken,
+      });
+    } catch (err: any) {
+      console.error('First time password change error:', err);
+      res.status(500).json({ error: err.message || 'Failed to update password' });
+    }
   },
 
   changePassword: async (req: AuthRequest, res: Response): Promise<void> => {

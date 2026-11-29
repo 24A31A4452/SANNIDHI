@@ -21,7 +21,6 @@ export const LoginPage: React.FC = () => {
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors },
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
@@ -38,8 +37,8 @@ export const LoginPage: React.FC = () => {
       setErrorMessage(null);
       const loggedUser = await login(data);
 
-      // Mandatory redirection if first time login
-      if (loggedUser.isFirstLogin) {
+      // Mandatory redirection if first time login or must change password
+      if (loggedUser.isFirstLogin || loggedUser.mustChangePassword) {
         navigate('/change-password');
         return;
       }
@@ -57,18 +56,6 @@ export const LoginPage: React.FC = () => {
     } finally {
       setIsSubmitting(false);
     }
-  };
-
-  const fillQuickCredentials = (username: string, role: string) => {
-    setValue('username', username);
-    if (role === 'student') {
-      setValue('password', 'pragati2026');
-    } else if (role === 'faculty') {
-      setValue('password', 'faculty123');
-    } else {
-      setValue('password', 'password123');
-    }
-    setErrorMessage(null);
   };
 
   return (
@@ -93,16 +80,14 @@ export const LoginPage: React.FC = () => {
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md relative z-10 px-4">
         <div className="bg-white py-8 px-6 shadow-2xl rounded-2xl sm:px-10 border border-slate-100">
           {/* Instructions note */}
-          <div className="mb-5 bg-slate-50 border border-slate-200 rounded-lg p-3">
-            <div className="flex items-start gap-2">
+          <div className="mb-5 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+            <div className="flex items-start gap-2.5">
               <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
               <div className="text-xs text-slate-600 leading-relaxed">
-                <span className="font-semibold text-slate-800">Authorized Portal Access:</span>
-                <ul className="list-disc list-inside mt-1 space-y-0.5 text-[11px] text-slate-500">
-                  <li><strong className="text-slate-700">Students:</strong> Roll Number or Registered Email (Default Password: <code className="text-blue-700 font-bold">pragati2026</code>)</li>
-                  <li><strong className="text-slate-700">Faculty:</strong> Faculty ID or Email</li>
-                  <li><strong className="text-slate-700">Administrators:</strong> Admin ID or Email</li>
-                </ul>
+                <span className="font-semibold text-slate-800 block mb-0.5">Institutional Portal Sign-In</span>
+                <p className="text-[11px] text-slate-500">
+                  Please enter your registered Roll Number, Faculty ID, or Administrator Username and your password to access your account.
+                </p>
               </div>
             </div>
           </div>
@@ -201,39 +186,6 @@ export const LoginPage: React.FC = () => {
               </Button>
             </div>
           </form>
-
-          {/* Quick Demo Credentials Assistant */}
-          <div className="mt-6 pt-5 border-t border-slate-200">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2.5 text-center">
-              Quick One-Click Test Accounts
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => fillQuickCredentials('admin', 'admin')}
-                className="px-2 py-2 text-center rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 transition"
-              >
-                <p className="text-xs font-bold text-slate-800">Admin</p>
-                <p className="text-[10px] text-slate-500">Master ERP</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillQuickCredentials('CSD0001', 'faculty')}
-                className="px-2 py-2 text-center rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 transition"
-              >
-                <p className="text-xs font-bold text-slate-800">Faculty</p>
-                <p className="text-[10px] text-slate-500">CSD0001</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillQuickCredentials('24A31A4401', 'student')}
-                className="px-2 py-2 text-center rounded-lg border border-slate-200 bg-blue-50/70 border-blue-200 hover:bg-blue-100 transition"
-              >
-                <p className="text-xs font-bold text-blue-900">Student</p>
-                <p className="text-[10px] text-blue-600">24A31A4401 (1st Login)</p>
-              </button>
-            </div>
-          </div>
         </div>
 
         {/* Security Notice */}

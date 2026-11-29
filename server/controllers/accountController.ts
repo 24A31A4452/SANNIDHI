@@ -71,7 +71,7 @@ export const accountController = {
       }
 
       const role = userRes.rows[0].role;
-      const defaultPassword = role === 'student' ? 'pragati2026' : 'password123';
+      const defaultPassword = role === 'student' ? 'pragati2026' : role === 'faculty' ? 'DS@PRAG' : 'PEC@1234!';
       const hashedPassword = bcrypt.hashSync(defaultPassword, 10);
 
       // Reset password and reset first-login status to TRUE
@@ -81,7 +81,7 @@ export const accountController = {
       );
 
       res.json({
-        message: `Password successfully reset to default (${defaultPassword}). Mandatory first-time email OTP verification re-enabled.`,
+        message: `Password successfully reset to default (${defaultPassword}). Mandatory first-time password setup enabled.`,
         isFirstLogin: true,
       });
     } catch (err: any) {

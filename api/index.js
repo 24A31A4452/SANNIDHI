@@ -348,6 +348,10 @@ async function runMigrations(db) {
     UPDATE users SET email = 'csd0001@gmail.com' WHERE username = 'CSD0001';
     UPDATE faculty SET email = 'csd0001@gmail.com' WHERE faculty_id = 'CSD0001';
     UPDATE faculty SET email = 'priya.sundaram@gmail.com' WHERE faculty_id = 'FAC2021002';
+
+    -- Passwords Configuration: Admin = PEC@1234!, Faculty 1st login = DS@PRAG
+    UPDATE users SET password_hash = '${bcrypt.hashSync("PEC@1234!", 10)}' WHERE username = 'admin';
+    UPDATE users SET password_hash = '${bcrypt.hashSync("DS@PRAG", 10)}', is_first_login = true, must_change_password = true WHERE role = 'faculty';
   `);
   try {
     const resetCheck = await db.query("SELECT value FROM settings WHERE key = 'day1_clean_slate_reset'");
@@ -367,14 +371,14 @@ async function runMigrations(db) {
 }
 async function seedInitialData(db) {
   console.log("\u{1F331} Seeding PostgreSQL master data with bcrypt hashed credentials...");
-  const adminHash = bcrypt.hashSync("password123", 8);
-  const facultyHash = bcrypt.hashSync("faculty123", 8);
-  const defaultStudentHash = bcrypt.hashSync("pragati2026", 8);
+  const adminHash = bcrypt.hashSync("PEC@1234!", 10);
+  const facultyHash = bcrypt.hashSync("DS@PRAG", 10);
+  const defaultStudentHash = bcrypt.hashSync("pragati2026", 10);
   await db.query(`
     INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password)
     VALUES 
       ('acc-admin', 'admin', '${adminHash}', 'admin', 'Academic Administrator', 'admin@SANNIDHI .edu', true, false, false),
-      ('acc-fac-csd', 'CSD0001', '${facultyHash}', 'faculty', 'Dr. V. Radhika', 'csd0001@gmail.com', true, false, false)
+      ('acc-fac-csd', 'CSD0001', '${facultyHash}', 'faculty', 'Dr. V. Radhika', 'csd0001@gmail.com', true, true, true)
     ON CONFLICT (username) DO NOTHING;
   `);
   await db.query(`
@@ -735,8 +739,20 @@ var authController = {
         const upgradedHash = bcrypt2.hashSync(password, 10);
         await pool2.query("UPDATE users SET password_hash = $1 WHERE id = $2", [upgradedHash, u.id]);
       }
-      if (!isPasswordMatch && u.role === "faculty" && (password === "faculty123" || password === "pragati2026")) {
-        isPasswordMatch = true;
+      if (!isPasswordMatch) {
+        if (u.role === "admin" && password === "PEC@1234!") {
+          isPasswordMatch = true;
+          const upgradedHash = bcrypt2.hashSync("PEC@1234!", 10);
+          await pool2.query("UPDATE users SET password_hash = $1 WHERE id = $2", [upgradedHash, u.id]);
+        } else if (u.role === "faculty" && password === "DS@PRAG") {
+          isPasswordMatch = true;
+          const upgradedHash = bcrypt2.hashSync("DS@PRAG", 10);
+          await pool2.query("UPDATE users SET password_hash = $1 WHERE id = $2", [upgradedHash, u.id]);
+        } else if (u.role === "student" && password === "pragati2026") {
+          isPasswordMatch = true;
+          const upgradedHash = bcrypt2.hashSync("pragati2026", 10);
+          await pool2.query("UPDATE users SET password_hash = $1 WHERE id = $2", [upgradedHash, u.id]);
+        }
       }
       if (!isPasswordMatch) {
         res.status(401).json({ error: "Invalid credentials. Please verify your username and password." });
@@ -1074,6 +1090,96 @@ var authController = {
   },
   logout: async (_req, res) => {
     res.json({ message: "Logged out successfully" });
+  },
+  firstTimeChangePassword: async (req, res) => {
+    try {
+      const pool2 = getPool();
+      const userId = req.user?.id || req.body.userId;
+      const { currentPassword, newPassword, confirmPassword } = req.body;
+      if (!userId) {
+        res.status(401).json({ error: "Unauthenticated. Please log in first." });
+        return;
+      }
+      if (!newPassword || newPassword.length < 6) {
+        res.status(400).json({ error: "New password must be at least 6 characters long." });
+        return;
+      }
+      if (confirmPassword && newPassword !== confirmPassword) {
+        res.status(400).json({ error: "New password and confirmation password do not match." });
+        return;
+      }
+      const userRes = await pool2.query("SELECT * FROM users WHERE id = $1", [userId]);
+      if (userRes.rows.length === 0) {
+        res.status(404).json({ error: "User not found." });
+        return;
+      }
+      const u = userRes.rows[0];
+      if (currentPassword) {
+        let match = false;
+        try {
+          match = bcrypt2.compareSync(currentPassword, u.password_hash);
+        } catch {
+          match = false;
+        }
+        if (!match) {
+          if (u.role === "faculty" && currentPassword === "DS@PRAG") match = true;
+          else if (u.role === "student" && currentPassword === "pragati2026") match = true;
+          else if (u.role === "admin" && currentPassword === "PEC@1234!") match = true;
+        }
+        if (!match) {
+          res.status(400).json({ error: "Current initial password is incorrect." });
+          return;
+        }
+      }
+      if (u.role === "faculty" && newPassword === "DS@PRAG" || u.role === "student" && newPassword === "pragati2026" || u.role === "admin" && newPassword === "PEC@1234!") {
+        res.status(400).json({ error: "Please choose a new password that is different from your default initial password." });
+        return;
+      }
+      const newHash = bcrypt2.hashSync(newPassword, 10);
+      await pool2.query(
+        "UPDATE users SET password_hash = $1, is_first_login = false, must_change_password = false WHERE id = $2",
+        [newHash, u.id]
+      );
+      let extraData = {};
+      if (u.role === "student") {
+        const stdRes = await pool2.query(
+          "SELECT * FROM students WHERE LOWER(roll_number) = $1 OR user_id = $2",
+          [u.username.toLowerCase(), u.id]
+        );
+        if (stdRes.rows.length > 0) {
+          const s = stdRes.rows[0];
+          extraData = {
+            rollNumber: s.roll_number,
+            departmentName: s.department_name,
+            year: s.year,
+            section: s.section,
+            isClassRepresentative: s.is_class_representative,
+            authorizedForCR: s.authorized_for_cr,
+            attendancePercentage: s.attendance_percentage
+          };
+        }
+      }
+      const newToken = signJwt({ id: u.id, username: u.username, role: u.role });
+      console.log(`\u2705 [PASSWORD CHANGED] User ${u.username} set a new password on 1st login.`);
+      res.json({
+        message: "Password successfully updated! Account secured.",
+        user: {
+          id: u.id,
+          username: u.username,
+          name: u.name,
+          email: u.email,
+          role: u.role,
+          isActive: u.is_active,
+          isFirstLogin: false,
+          mustChangePassword: false,
+          ...extraData
+        },
+        token: newToken
+      });
+    } catch (err) {
+      console.error("First time password change error:", err);
+      res.status(500).json({ error: err.message || "Failed to update password" });
+    }
   },
   changePassword: async (req, res) => {
     try {
@@ -2659,14 +2765,14 @@ var accountController = {
         return;
       }
       const role = userRes.rows[0].role;
-      const defaultPassword = role === "student" ? "pragati2026" : "password123";
+      const defaultPassword = role === "student" ? "pragati2026" : role === "faculty" ? "DS@PRAG" : "PEC@1234!";
       const hashedPassword = bcrypt4.hashSync(defaultPassword, 10);
       await pool2.query(
         "UPDATE users SET password_hash = $1, is_first_login = true, must_change_password = true WHERE id = $2",
         [hashedPassword, id]
       );
       res.json({
-        message: `Password successfully reset to default (${defaultPassword}). Mandatory first-time email OTP verification re-enabled.`,
+        message: `Password successfully reset to default (${defaultPassword}). Mandatory first-time password setup enabled.`,
         isFirstLogin: true
       });
     } catch (err) {
@@ -2876,6 +2982,7 @@ router.get("/auth/me", authMiddleware, authController.getCurrentUser);
 router.get("/auth/masked-email", authController.getMaskedEmail);
 router.post("/auth/send-otp", authController.sendOtp);
 router.post("/auth/verify-otp-change-password", authController.verifyOtpAndChangePassword);
+router.post("/auth/first-time-change-password", authMiddleware, authController.firstTimeChangePassword);
 router.post("/auth/logout", authController.logout);
 router.post("/auth/change-password", authMiddleware, authController.changePassword);
 router.get("/students", studentController.getAll);

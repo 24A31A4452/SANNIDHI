@@ -128,4 +128,9 @@ export const authApi = {
     }
     await apiClient.post('/auth/change-password', { currentPassword, newPassword });
   },
+
+  firstTimeChangePassword: async (payload: { currentPassword?: string; newPassword: string; confirmPassword?: string; userId?: string }): Promise<{ user: User; token: string; message: string }> => {
+    const response = await apiClient.post<{ user: User; token: string; message: string }>('/auth/first-time-change-password', payload);
+    return response.data;
+  },
 };

@@ -367,6 +367,10 @@ async function runMigrations(db: any) {
     UPDATE users SET email = 'csd0001@gmail.com' WHERE username = 'CSD0001';
     UPDATE faculty SET email = 'csd0001@gmail.com' WHERE faculty_id = 'CSD0001';
     UPDATE faculty SET email = 'priya.sundaram@gmail.com' WHERE faculty_id = 'FAC2021002';
+
+    -- Passwords Configuration: Admin = PEC@1234!, Faculty 1st login = DS@PRAG
+    UPDATE users SET password_hash = '${bcrypt.hashSync('PEC@1234!', 10)}' WHERE username = 'admin';
+    UPDATE users SET password_hash = '${bcrypt.hashSync('DS@PRAG', 10)}', is_first_login = true, must_change_password = true WHERE role = 'faculty';
   `);
 
   // Day 1 Clean Slate Reset: clear dummy test records and reset student counters once
@@ -391,16 +395,16 @@ async function runMigrations(db: any) {
 async function seedInitialData(db: any) {
   console.log('🌱 Seeding PostgreSQL master data with bcrypt hashed credentials...');
 
-  const adminHash = bcrypt.hashSync('password123', 8);
-  const facultyHash = bcrypt.hashSync('faculty123', 8);
-  const defaultStudentHash = bcrypt.hashSync('pragati2026', 8);
+  const adminHash = bcrypt.hashSync('PEC@1234!', 10);
+  const facultyHash = bcrypt.hashSync('DS@PRAG', 10);
+  const defaultStudentHash = bcrypt.hashSync('pragati2026', 10);
 
   // 1. Core Users (Admin & Faculty)
   await db.query(`
     INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password)
     VALUES 
       ('acc-admin', 'admin', '${adminHash}', 'admin', 'Academic Administrator', 'admin@SANNIDHI .edu', true, false, false),
-      ('acc-fac-csd', 'CSD0001', '${facultyHash}', 'faculty', 'Dr. V. Radhika', 'csd0001@gmail.com', true, false, false)
+      ('acc-fac-csd', 'CSD0001', '${facultyHash}', 'faculty', 'Dr. V. Radhika', 'csd0001@gmail.com', true, true, true)
     ON CONFLICT (username) DO NOTHING;
   `);
 

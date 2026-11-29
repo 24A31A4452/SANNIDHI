@@ -23,6 +23,7 @@ router.get('/auth/me', authMiddleware, authController.getCurrentUser);
 router.get('/auth/masked-email', authController.getMaskedEmail);
 router.post('/auth/send-otp', authController.sendOtp);
 router.post('/auth/verify-otp-change-password', authController.verifyOtpAndChangePassword);
+router.post('/auth/first-time-change-password', authMiddleware, authController.firstTimeChangePassword);
 router.post('/auth/logout', authController.logout);
 router.post('/auth/change-password', authMiddleware, authController.changePassword);
 
