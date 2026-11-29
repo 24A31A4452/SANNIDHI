@@ -336,7 +336,11 @@ async function runMigrations(db: any) {
     CREATE INDEX IF NOT EXISTS idx_attendance_records_dept ON attendance_records (department_id, year, section);
     CREATE INDEX IF NOT EXISTS idx_otps_user_id ON otps (user_id);
 
-    -- Ensure all faculty emails use @gmail.com
+    -- Ensure faculty_id is CSD0001 and faculty emails use @gmail.com
+    UPDATE faculty SET faculty_id = 'CSD0001', email = 'csd0001@gmail.com' WHERE faculty_id = 'FAC2021001';
+    UPDATE classes SET class_teacher_id = 'CSD0001' WHERE class_teacher_id = 'FAC2021001';
+    UPDATE users SET username = 'CSD0001', email = 'csd0001@gmail.com' WHERE username = 'CDS0001' OR username = 'FAC2021001';
+
     UPDATE users SET email = 'csd0001@gmail.com' WHERE username = 'CSD0001';
     UPDATE users SET email = REPLACE(email, '@pragati.ac.in', '@gmail.com') WHERE role = 'faculty' AND email LIKE '%@pragati.ac.in';
     UPDATE users SET email = REPLACE(email, '@SANNIDHI .edu', '@gmail.com') WHERE role = 'faculty';
@@ -447,7 +451,7 @@ async function seedInitialData(db: any) {
     INSERT INTO classes (id, department_id, department_name, year, section, academic_year, class_teacher_id, class_teacher_name, class_representative_roll_no, class_representative_name, student_count, room_number, cr_authorized)
     VALUES 
       ('cls-cseds-3a', 'dept-cseds', 'Computer Science & Engineering (Data Science)', 3, 'A', '2026-2027', 'CSD0001', 'Dr. V. Radhika', '24A31A4401', 'ALLA PAVITHRA', 72, 'LH-401', true),
-      ('cls-cse-3a', 'dept-cse', 'Computer Science & Engineering', 3, 'A', '2024-2025', 'FAC2021001', 'Dr. Ramesh Sharma', '21CS001', 'Aarav Sharma', 15, 'LH-301', true)
+      ('cls-cse-3a', 'dept-cse', 'Computer Science & Engineering', 3, 'A', '2024-2025', 'CSD0001', 'Dr. V. Radhika', '21CS001', 'Aarav Sharma', 15, 'LH-301', true)
     ON CONFLICT (id) DO NOTHING;
   `);
 

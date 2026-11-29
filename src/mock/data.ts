@@ -102,7 +102,7 @@ export const INITIAL_FACULTY: Faculty[] = [
   },
   {
     id: 'fac-1',
-    facultyId: 'FAC2021001',
+    facultyId: 'CSD0001',
     fullName: 'Dr. Ramesh Sharma',
     email: 'ramesh.sharma@gmail.com',
     phoneNumber: '9876543210',
@@ -657,7 +657,7 @@ export const INITIAL_ACCOUNTS: UserAccount[] = [
   },
   {
     id: 'acc-fac-1',
-    username: 'FAC2021001',
+    username: 'CSD0001',
     name: 'Dr. Ramesh Sharma',
     email: 'ramesh.sharma@gmail.com',
     role: 'faculty',
@@ -667,7 +667,7 @@ export const INITIAL_ACCOUNTS: UserAccount[] = [
     isFirstLogin: false,
     createdAt: '2024-01-10',
     lastLogin: '2024-11-21 08:45 AM',
-    associatedId: 'FAC2021001',
+    associatedId: 'CSD0001',
   },
   {
     id: 'acc-std-1',

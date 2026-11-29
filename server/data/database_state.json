@@ -90,7 +90,7 @@
       "year": 3,
       "section": "A",
       "academic_year": "2024-2025",
-      "class_teacher_id": "FAC2021001",
+      "class_teacher_id": "CSD0001",
       "class_teacher_name": "Dr. Ramesh Sharma",
       "class_representative_roll_no": "21CS001",
       "class_representative_name": "Aarav Sharma",
@@ -177,7 +177,7 @@
     {
       "id": "fac-1",
       "user_id": "acc-fac-1",
-      "faculty_id": "FAC2021001",
+      "faculty_id": "CSD0001",
       "full_name": "Dr. Ramesh Sharma",
       "email": "ramesh.sharma@gmail.com",
       "phone_number": "9876543210",
@@ -1809,7 +1809,7 @@
     },
     {
       "id": "acc-fac-1",
-      "username": "CDS0001",
+      "username": "CSD0001",
       "password_hash": "$2b$08$cPQF5esYn57GdnvKpjnspuDXsUtAtnASuiEQvpI3npSi1odqJ3eiy",
       "role": "faculty",
       "name": "Dr. Ramesh Sharma",

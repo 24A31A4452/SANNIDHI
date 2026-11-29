@@ -92,6 +92,7 @@ export const facultyController = {
       const values: any[] = [];
       let idx = 1;
 
+      if (d.facultyId) { setClauses.push(`faculty_id = $${idx++}`); values.push(d.facultyId.toUpperCase()); }
       if (d.fullName) { setClauses.push(`full_name = $${idx++}`); values.push(d.fullName); }
       if (d.email) { setClauses.push(`email = $${idx++}`); values.push(d.email); }
       if (d.phoneNumber) { setClauses.push(`phone_number = $${idx++}`); values.push(d.phoneNumber); }
