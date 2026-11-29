@@ -77,13 +77,14 @@ export const FirstTimeChangePasswordPage: React.FC = () => {
   const handleSendOtp = async () => {
     if (!user) return;
     let targetEmail = enteredEmail.trim().toLowerCase();
+    const isFaculty = user.role === 'faculty';
     if (!targetEmail) {
-      setErrorMessage('Please enter your college email (@pragati.ac.in) to receive the OTP.');
+      setErrorMessage(isFaculty ? 'Please enter your registered Gmail address (@gmail.com) to receive the OTP.' : 'Please enter your college email (@pragati.ac.in) to receive the OTP.');
       return;
     }
-    // Automatically append @pragati.ac.in if student only entered username
+    // Automatically append domain if only username entered
     if (!targetEmail.includes('@')) {
-      targetEmail = `${targetEmail}@pragati.ac.in`;
+      targetEmail = isFaculty ? `${targetEmail}@gmail.com` : `${targetEmail}@pragati.ac.in`;
     }
 
     setIsSendingOtp(true);
@@ -143,8 +144,9 @@ export const FirstTimeChangePasswordPage: React.FC = () => {
 
     setIsVerifying(true);
     let targetEmail = enteredEmail.trim().toLowerCase();
+    const isFaculty = user?.role === 'faculty';
     if (!targetEmail.includes('@')) {
-      targetEmail = `${targetEmail}@pragati.ac.in`;
+      targetEmail = isFaculty ? `${targetEmail}@gmail.com` : `${targetEmail}@pragati.ac.in`;
     }
 
     try {
@@ -246,7 +248,7 @@ export const FirstTimeChangePasswordPage: React.FC = () => {
             {/* Step 1: Enter Pragati College Email & Request OTP */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
               <label className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5 mb-1.5">
-                <Mail className="w-3.5 h-3.5 text-blue-600" /> Enter College Email (@pragati.ac.in) <span className="text-rose-500">*</span>
+                <Mail className="w-3.5 h-3.5 text-blue-600" /> {user?.role === 'faculty' ? 'Enter Registered Gmail (@gmail.com)' : 'Enter College Email (@pragati.ac.in)'} <span className="text-rose-500">*</span>
               </label>
 
               <div className="relative rounded-lg shadow-sm mb-1.5">
@@ -257,13 +259,17 @@ export const FirstTimeChangePasswordPage: React.FC = () => {
                   type="email"
                   value={enteredEmail}
                   onChange={(e) => setEnteredEmail(e.target.value)}
-                  placeholder="e.g. 24a31a4452@pragati.ac.in"
+                  placeholder={user?.role === 'faculty' ? 'e.g. csd0001@gmail.com' : 'e.g. 24a31a4452@pragati.ac.in'}
                   disabled={otpSent}
                   className="block w-full pl-9 pr-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-600 font-medium"
                 />
               </div>
               <p className="text-[11px] text-slate-500 mb-3">
-                Please enter your college email address ending with <span className="font-mono text-slate-700 font-semibold">@pragati.ac.in</span>
+                {user?.role === 'faculty' ? (
+                  <>Please enter your registered Gmail address ending with <span className="font-mono text-slate-700 font-semibold">@gmail.com</span></>
+                ) : (
+                  <>Please enter your college email address ending with <span className="font-mono text-slate-700 font-semibold">@pragati.ac.in</span></>
+                )}
               </p>
 
               <div className="flex items-center gap-3">

@@ -284,10 +284,12 @@ export const AccountManagement: React.FC = () => {
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Official Institutional Email *</label>
+            <label className="block font-semibold text-slate-700 mb-1">
+              {formData.role === 'faculty' ? 'Faculty Gmail Address (@gmail.com) *' : 'Official Institutional Email *'}
+            </label>
             <input
               type="email"
-              placeholder="student@pragati.ac.in"
+              placeholder={formData.role === 'faculty' ? 'faculty@gmail.com' : 'student@pragati.ac.in'}
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
               className="w-full rounded-lg border border-slate-300 px-3 py-2"

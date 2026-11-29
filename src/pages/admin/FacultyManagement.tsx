@@ -437,10 +437,10 @@ export const FacultyManagement: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address *</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Faculty Gmail Address (@gmail.com) *</label>
             <input
               type="email"
-              placeholder="faculty@SANNIDHI .edu"
+              placeholder="e.g. csd0001@gmail.com"
               {...register('email')}
               className="w-full text-xs rounded-lg border border-slate-300 px-3 py-2 focus:ring-1 focus:ring-blue-600"
             />

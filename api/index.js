@@ -317,8 +317,17 @@ async function runMigrations(db) {
     CREATE INDEX IF NOT EXISTS idx_faculty_id ON faculty (faculty_id);
     CREATE INDEX IF NOT EXISTS idx_attendance_records_dept ON attendance_records (department_id, year, section);
     CREATE INDEX IF NOT EXISTS idx_otps_user_id ON otps (user_id);
+
+    -- Ensure all faculty emails use @gmail.com
+    UPDATE users SET email = 'csd0001@gmail.com' WHERE username = 'CSD0001';
+    UPDATE users SET email = REPLACE(email, '@pragati.ac.in', '@gmail.com') WHERE role = 'faculty' AND email LIKE '%@pragati.ac.in';
+    UPDATE users SET email = REPLACE(email, '@SANNIDHI .edu', '@gmail.com') WHERE role = 'faculty';
+    
+    UPDATE faculty SET email = 'csd0001@gmail.com' WHERE faculty_id = 'CSD0001';
+    UPDATE faculty SET email = REPLACE(email, '@pragati.ac.in', '@gmail.com') WHERE email LIKE '%@pragati.ac.in';
+    UPDATE faculty SET email = REPLACE(email, '@SANNIDHI .edu', '@gmail.com');
   `);
-  console.log("\u2705 PostgreSQL Schema migrations & indexes complete.");
+  console.log("\u2705 PostgreSQL Schema migrations & indexes complete. Faculty emails updated to @gmail.com.");
 }
 async function seedInitialData(db) {
   console.log("\u{1F331} Seeding PostgreSQL master data with bcrypt hashed credentials...");
@@ -329,8 +338,8 @@ async function seedInitialData(db) {
     INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password)
     VALUES 
       ('acc-admin', 'admin', '${adminHash}', 'admin', 'Academic Administrator', 'admin@SANNIDHI .edu', true, false, false),
-      ('acc-fac-csd', 'CSD0001', '${facultyHash}', 'faculty', 'Dr. V. Radhika', 'csd0001@pragati.ac.in', true, false, false),
-      ('acc-fac-1', 'CDS0001', '${facultyHash}', 'faculty', 'Dr. Ramesh Sharma', 'ramesh.sharma@SANNIDHI .edu', true, false, false)
+      ('acc-fac-csd', 'CSD0001', '${facultyHash}', 'faculty', 'Dr. V. Radhika', 'csd0001@gmail.com', true, false, false),
+      ('acc-fac-1', 'CDS0001', '${facultyHash}', 'faculty', 'Dr. Ramesh Sharma', 'ramesh.sharma@gmail.com', true, false, false)
     ON CONFLICT (username) DO NOTHING;
   `);
   await db.query(`
@@ -387,9 +396,9 @@ async function seedInitialData(db) {
   await db.query(`
     INSERT INTO faculty (id, user_id, faculty_id, full_name, email, phone_number, department_id, department_name, designation, qualification, account_status, assigned_classes, assigned_subjects, joining_date)
     VALUES 
-      ('fac-csd', 'acc-fac-csd', 'CSD0001', 'Dr. V. Radhika', 'csd0001@pragati.ac.in', '9876543212', 'dept-cseds', 'Computer Science & Engineering (Data Science)', 'Professor & HOD', 'Ph.D. in Data Science', 'active', '${csdClasses.replace(/'/g, "''")}', '["sub-ds301","sub-ds302"]', '2019-06-01'),
-      ('fac-1', 'acc-fac-1', 'FAC2021001', 'Dr. Ramesh Sharma', 'ramesh.sharma@SANNIDHI .edu', '9876543210', 'dept-cse', 'Computer Science & Engineering', 'Professor & HOD', 'Ph.D. in Computer Science', 'active', '${facClasses.replace(/'/g, "''")}', '["sub-cs501","sub-ds301"]', '2018-07-01'),
-      ('fac-2', null, 'FAC2021002', 'Prof. Priya Sundaram', 'priya.sundaram@SANNIDHI .edu', '9876543211', 'dept-cse', 'Computer Science & Engineering', 'Associate Professor', 'M.Tech', 'active', '[]', '["sub-cs503"]', '2020-01-10')
+      ('fac-csd', 'acc-fac-csd', 'CSD0001', 'Dr. V. Radhika', 'csd0001@gmail.com', '9876543212', 'dept-cseds', 'Computer Science & Engineering (Data Science)', 'Professor & HOD', 'Ph.D. in Data Science', 'active', '${csdClasses.replace(/'/g, "''")}', '["sub-ds301","sub-ds302"]', '2019-06-01'),
+      ('fac-1', 'acc-fac-1', 'FAC2021001', 'Dr. Ramesh Sharma', 'ramesh.sharma@gmail.com', '9876543210', 'dept-cse', 'Computer Science & Engineering', 'Professor & HOD', 'Ph.D. in Computer Science', 'active', '${facClasses.replace(/'/g, "''")}', '["sub-cs501","sub-ds301"]', '2018-07-01'),
+      ('fac-2', null, 'FAC2021002', 'Prof. Priya Sundaram', 'priya.sundaram@gmail.com', '9876543211', 'dept-cse', 'Computer Science & Engineering', 'Associate Professor', 'M.Tech', 'active', '[]', '["sub-cs503"]', '2020-01-10')
     ON CONFLICT (faculty_id) DO NOTHING;
   `);
   await db.query(`
@@ -867,11 +876,12 @@ var authController = {
         res.status(400).json({ error: "Please enter your registered college email address to receive the verification code." });
         return;
       }
-      const rollEmail = `${user.username.trim().toLowerCase()}@pragati.ac.in`;
-      const isMatch = user.email.trim().toLowerCase() === inputEmail || rollEmail === inputEmail || inputEmail.replace(/@pragati\.ac\.in$/, "").toLowerCase() === user.username.trim().toLowerCase();
+      const isFaculty = user.role === "faculty";
+      const expectedEmail = isFaculty ? user.email.trim().toLowerCase() : `${user.username.trim().toLowerCase()}@pragati.ac.in`;
+      const isMatch = user.email.trim().toLowerCase() === inputEmail || expectedEmail === inputEmail || !isFaculty && inputEmail.replace(/@pragati\.ac\.in$/, "").toLowerCase() === user.username.trim().toLowerCase() || isFaculty && inputEmail.replace(/@gmail\.com$/, "").toLowerCase() === user.username.trim().toLowerCase();
       if (!isMatch) {
         res.status(400).json({
-          error: `The email address you entered does not match the registered college email on file for ${user.username}. Expected: ${rollEmail}`
+          error: `The email address you entered does not match the registered ${isFaculty ? "Gmail" : "college"} email on file for ${user.username}. Expected: ${expectedEmail}`
         });
         return;
       }

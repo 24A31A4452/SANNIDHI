@@ -260,16 +260,18 @@ export const authController = {
         return;
       }
 
-      const rollEmail = `${user.username.trim().toLowerCase()}@pragati.ac.in`;
+      const isFaculty = user.role === 'faculty';
+      const expectedEmail = isFaculty ? user.email.trim().toLowerCase() : `${user.username.trim().toLowerCase()}@pragati.ac.in`;
       const isMatch = (
         user.email.trim().toLowerCase() === inputEmail ||
-        rollEmail === inputEmail ||
-        inputEmail.replace(/@pragati\.ac\.in$/, '').toLowerCase() === user.username.trim().toLowerCase()
+        expectedEmail === inputEmail ||
+        (!isFaculty && inputEmail.replace(/@pragati\.ac\.in$/, '').toLowerCase() === user.username.trim().toLowerCase()) ||
+        (isFaculty && inputEmail.replace(/@gmail\.com$/, '').toLowerCase() === user.username.trim().toLowerCase())
       );
 
       if (!isMatch) {
         res.status(400).json({
-          error: `The email address you entered does not match the registered college email on file for ${user.username}. Expected: ${rollEmail}`,
+          error: `The email address you entered does not match the registered ${isFaculty ? 'Gmail' : 'college'} email on file for ${user.username}. Expected: ${expectedEmail}`,
         });
         return;
       }
