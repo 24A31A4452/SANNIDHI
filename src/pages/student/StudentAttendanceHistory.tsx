@@ -20,8 +20,9 @@ export const StudentAttendanceHistory: React.FC = () => {
       try {
         const records = await attendanceApi.getRecords();
         const mySessions: any[] = [];
+        const roll = (user?.username || (user as any)?.rollNumber || '').toUpperCase();
         records.forEach((r) => {
-          const entry = r.entries.find((e) => e.rollNumber === user?.username || e.rollNumber === '21CS001');
+          const entry = r.entries.find((e) => e.rollNumber?.toUpperCase() === roll);
           if (entry) {
             mySessions.push({
               id: `${r.id}`,

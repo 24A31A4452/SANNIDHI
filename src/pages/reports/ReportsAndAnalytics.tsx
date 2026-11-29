@@ -19,6 +19,7 @@ import {
   Calendar,
   Layers,
   ChevronDown,
+  RefreshCw,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -90,16 +91,23 @@ export const ReportsAndAnalytics: React.FC = () => {
   const [periodModalSearch, setPeriodModalSearch] = useState<string>('');
   const [selectedStudentReport, setSelectedStudentReport] = useState<StudentWiseRow | null>(null);
   const [studentModalSearch, setStudentModalSearch] = useState<string>('');
+  const [studentModalTab, setStudentModalTab] = useState<'ledger' | 'periods'>('ledger');
   const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
+  const [lastSyncTime, setLastSyncTime] = useState<Date>(new Date());
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
   // Load Departments for dropdowns
   useEffect(() => {
     departmentApi.getAll().then(setDepartments).catch(() => {});
   }, []);
 
-  // Fetch Analytics matching all active filters
-  const fetchAnalytics = async () => {
-    setLoading(true);
+  // Fetch Analytics matching all active filters with Live Sync support
+  const fetchAnalytics = async (isBackgroundSync = false) => {
+    if (isBackgroundSync) {
+      setIsSyncing(true);
+    } else {
+      setLoading(true);
+    }
     try {
       const data = await reportApi.getAnalytics({
         academicYear: academicYear !== 'all' ? academicYear : undefined,
@@ -115,16 +123,26 @@ export const ReportsAndAnalytics: React.FC = () => {
       });
       if (data) {
         setAnalytics(data);
+        setLastSyncTime(new Date());
       }
     } catch (err) {
       console.warn('Analytics fetch error:', err);
     } finally {
       setLoading(false);
+      setIsSyncing(false);
     }
   };
 
   useEffect(() => {
     fetchAnalytics();
+  }, [academicYear, departmentId, year, section, startDate, endDate, specificDate, period, subjectId, search]);
+
+  // Live Auto-Sync every 10 seconds for real-time live attendance sync
+  useEffect(() => {
+    const timer = setInterval(() => {
+      fetchAnalytics(true);
+    }, 10000);
+    return () => clearInterval(timer);
   }, [academicYear, departmentId, year, section, startDate, endDate, specificDate, period, subjectId, search]);
 
   const handleResetFilters = () => {
@@ -238,7 +256,7 @@ export const ReportsAndAnalytics: React.FC = () => {
     });
   };
 
-  // 3. Student-wise Attendance Report Export
+  // 3. Student-wise Attendance Report Export (Hybrid Score + Daily Adjustment)
   const handleExportStudentExcel = () => {
     const rows = analytics.studentWise.map((s) => ({
       'Roll Number': s.rollNumber,
@@ -249,25 +267,26 @@ export const ReportsAndAnalytics: React.FC = () => {
       'Total Periods Conducted': s.totalConducted,
       'Present Periods': s.presentPeriods,
       'Absent Periods': s.absentPeriods,
-      'Overall Attendance %': `${s.attendancePct}%`,
+      'Daily Adjustment': s.latestDailyAdjustmentFormatted || '—',
+      'Cumulative Attendance %': `${s.attendancePct}%`,
       Standing: s.attendancePct >= 75 ? 'Satisfactory' : s.attendancePct >= 65 ? 'Shortage Alert' : 'Critical Shortage',
     }));
     exportToExcel('SANNIDHI_Student_Attendance_Report', rows);
   };
 
   const handleExportStudentPDF = () => {
-    const headers = ['Roll No', 'Student Name', 'Department', 'Conducted', 'Present', 'Absent', 'Overall %', 'Status'];
+    const headers = ['Roll No', 'Student Name', 'Conducted', 'Present', 'Absent', 'Daily Adj.', 'Cumulative %', 'Status'];
     const rows = analytics.studentWise.map((s) => [
       s.rollNumber,
       s.studentName,
-      s.department,
       s.totalConducted,
       s.presentPeriods,
       s.absentPeriods,
+      s.latestDailyAdjustmentFormatted || '—',
       `${s.attendancePct}%`,
       s.attendancePct >= 75 ? 'Satisfactory' : s.attendancePct >= 65 ? 'Shortage Warning' : 'Critical Shortage',
     ]);
-    exportToPDF('Student-wise Attendance Report', 'Individual student cumulative attendance standing', headers, rows, {
+    exportToPDF('Student-wise Attendance Report', 'Individual student hybrid cumulative attendance standing and daily adjustments', headers, rows, {
       'Total Students': analytics.studentWise.length.toString(),
       Department: departmentId !== 'all' ? departmentId : 'All Departments',
       Generated: new Date().toLocaleDateString('en-IN'),
@@ -547,17 +566,36 @@ export const ReportsAndAnalytics: React.FC = () => {
       {/* 3. Global Filters Bar (Requirement 6) */}
       {/* Academic year, Department, Class / Section, Date range, Specific date, Period number, Subject, Search */}
       <Card className="p-4 md:p-5 bg-white border-slate-100 shadow-soft-sm">
-        <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 mb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-blue-600" />
             <h2 className="text-sm font-bold text-slate-900">Analytics Filters & Search</h2>
           </div>
-          <button
-            onClick={handleResetFilters}
-            className="flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 transition"
-          >
-            <RotateCcw className="w-3.5 h-3.5" /> Reset Filters
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700 shadow-xs">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span>Live Sync Active</span>
+              <span className="text-slate-400 font-normal">
+                ({lastSyncTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchAnalytics(true)}
+              disabled={isSyncing}
+              className="flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 px-2.5 py-1 rounded-lg border border-blue-200 hover:bg-blue-50 transition"
+              title="Force live data sync from PostgreSQL"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
+            </button>
+            <button
+              onClick={handleResetFilters}
+              className="flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 px-2 py-1 transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Reset Filters
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
@@ -1197,7 +1235,8 @@ export const ReportsAndAnalytics: React.FC = () => {
                     <th className="py-3 px-4">Conducted Periods</th>
                     <th className="py-3 px-4 text-emerald-700">Present Periods</th>
                     <th className="py-3 px-4 text-rose-700">Absent Periods</th>
-                    <th className="py-3 px-4">Overall Attendance %</th>
+                    <th className="py-3 px-4 text-center">Daily Adjustment</th>
+                    <th className="py-3 px-4">Cumulative Score %</th>
                     <th className="py-3 px-4 text-right">Attendance History</th>
                   </tr>
                 </thead>
@@ -1211,6 +1250,23 @@ export const ReportsAndAnalytics: React.FC = () => {
                       <td className="py-3 px-4 font-semibold text-slate-700">{std.totalConducted}</td>
                       <td className="py-3 px-4 font-bold text-emerald-600">{std.presentPeriods}</td>
                       <td className="py-3 px-4 font-bold text-rose-600">{std.absentPeriods}</td>
+                      <td className="py-3 px-4 text-center">
+                        {std.latestDailyAdjustment !== null && std.latestDailyAdjustment !== undefined ? (
+                          <span
+                            className={`font-mono font-bold text-xs px-2.5 py-0.5 rounded-full inline-block ${
+                              std.latestDailyAdjustment > 0
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : std.latestDailyAdjustment < 0
+                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                : 'bg-slate-50 text-slate-600 border border-slate-200'
+                            }`}
+                          >
+                            {std.latestDailyAdjustmentFormatted || `${std.latestDailyAdjustment}%`}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 font-mono text-xs">0.00%</span>
+                        )}
+                      </td>
                       <td className="py-3 px-4">
                         <span
                           className={`font-extrabold text-xs px-2.5 py-1 rounded-full ${
@@ -1229,6 +1285,7 @@ export const ReportsAndAnalytics: React.FC = () => {
                           onClick={() => {
                             setSelectedStudentReport(std);
                             setStudentModalSearch('');
+                            setStudentModalTab('ledger');
                           }}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold transition"
                         >
@@ -1353,7 +1410,7 @@ export const ReportsAndAnalytics: React.FC = () => {
         >
           <div className="space-y-4">
             {/* Student Profile Overview */}
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
               <div>
                 <span className="text-slate-500 block">Department:</span>
                 <strong className="text-slate-900 font-bold">{selectedStudentReport.department}</strong>
@@ -1370,7 +1427,21 @@ export const ReportsAndAnalytics: React.FC = () => {
                 <span className="text-rose-700 font-bold">{selectedStudentReport.absentPeriods} Absent</span>
               </div>
               <div>
-                <span className="text-slate-500 block">Cumulative %:</span>
+                <span className="text-slate-500 block">Daily Adjustment:</span>
+                <span
+                  className={`font-mono font-bold text-xs px-2 py-0.5 rounded-full inline-block mt-0.5 ${
+                    (selectedStudentReport.latestDailyAdjustment || 0) > 0
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : (selectedStudentReport.latestDailyAdjustment || 0) < 0
+                      ? 'bg-rose-100 text-rose-800'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {selectedStudentReport.latestDailyAdjustmentFormatted || '0.00%'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Cumulative Score:</span>
                 <strong
                   className={`text-sm font-extrabold ${
                     selectedStudentReport.attendancePct >= 75 ? 'text-emerald-600' : 'text-rose-600'
@@ -1381,69 +1452,152 @@ export const ReportsAndAnalytics: React.FC = () => {
               </div>
             </div>
 
-            {/* Quick Search */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-              <input
-                type="text"
-                placeholder="Search by subject code, name, or date..."
-                value={studentModalSearch}
-                onChange={(e) => setStudentModalSearch(e.target.value)}
-                className="w-full text-xs border border-slate-200 rounded-xl pl-9 pr-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+            {/* Modal Navigation Tabs */}
+            <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+              <button
+                type="button"
+                onClick={() => setStudentModalTab('ledger')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  studentModalTab === 'ledger'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                📊 Day-wise Hybrid Score Ledger
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudentModalTab('periods')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  studentModalTab === 'periods'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                🕒 Period-wise Session Log
+              </button>
             </div>
 
-            {/* Date-wise and Period-wise Attendance History Table */}
-            <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100 sticky top-0 text-slate-700 font-bold uppercase text-[10px]">
-                  <tr>
-                    <th className="py-2.5 px-3">Date & Day</th>
-                    <th className="py-2.5 px-3">Period</th>
-                    <th className="py-2.5 px-3">Subject</th>
-                    <th className="py-2.5 px-3">Faculty Instructor</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3">Remarks</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredStudentHistory.map((h, i) => (
-                    <tr key={h.recordId || i} className="hover:bg-slate-50">
-                      <td className="py-2 px-3 font-semibold text-slate-800">
-                        {h.date} <span className="text-slate-400 font-normal">({h.day})</span>
-                      </td>
-                      <td className="py-2 px-3 font-bold text-blue-700">
-                        {h.period === 0 ? 'Full Day' : `Period ${h.period}`}
-                      </td>
-                      <td className="py-2 px-3">
-                        <strong className="block text-slate-900">{h.subjectCode}</strong>
-                        <span className="text-[11px] text-slate-500">{h.subjectName}</span>
-                      </td>
-                      <td className="py-2 px-3 text-slate-700">{h.facultyName}</td>
-                      <td className="py-2 px-3">
-                        <span
-                          className={`font-bold text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                            h.status === 'present'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-rose-100 text-rose-800'
-                          }`}
-                        >
-                          {h.status}
-                        </span>
-                      </td>
-                      <td className="py-2 px-3 text-slate-500 text-[11px]">{h.remarks || '—'}</td>
-                    </tr>
-                  ))}
-                  {filteredStudentHistory.length === 0 && (
+            {studentModalTab === 'ledger' ? (
+              /* Day-wise Hybrid Score Ledger (Requirements 2-5, 10, 11) */
+              <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-100 sticky top-0 text-slate-700 font-bold uppercase text-[10px]">
                     <tr>
-                      <td colSpan={6} className="py-6 text-center text-slate-400">
-                        No session history records matched.
-                      </td>
+                      <th className="py-2.5 px-3">Date & Day</th>
+                      <th className="py-2.5 px-3">Total Periods</th>
+                      <th className="py-2.5 px-3 text-emerald-700">Present</th>
+                      <th className="py-2.5 px-3 text-rose-700">Absent</th>
+                      <th className="py-2.5 px-3">Daily Adjustment Formula</th>
+                      <th className="py-2.5 px-3 text-right">Cumulative Score</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {selectedStudentReport.dailyBreakdown && selectedStudentReport.dailyBreakdown.length > 0 ? (
+                      selectedStudentReport.dailyBreakdown.map((d, idx) => (
+                        <tr key={d.date || idx} className="hover:bg-slate-50">
+                          <td className="py-2 px-3 font-semibold text-slate-800">
+                            {d.date} <span className="text-slate-400 font-normal">({d.day})</span>
+                          </td>
+                          <td className="py-2 px-3 font-semibold text-slate-700">{d.totalPeriods}</td>
+                          <td className="py-2 px-3 font-bold text-emerald-600">{d.presentPeriods}</td>
+                          <td className="py-2 px-3 font-bold text-rose-600">{d.absentPeriods}</td>
+                          <td className="py-2 px-3">
+                            {d.presentPeriods === 0 ? (
+                              <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200">
+                                -2.50% (All Absent)
+                              </span>
+                            ) : (
+                              <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                +{d.dailyAdjustment.toFixed(2)}% ({d.presentPeriods}/{d.totalPeriods} × 0.8)
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono font-extrabold text-blue-900 text-xs">
+                            {d.cumulativeScore}%
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={6} className="py-6 text-center text-slate-400">
+                          No daily attendance scores recorded yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              /* Period-wise Session Log */
+              <div className="space-y-3">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  <input
+                    type="text"
+                    placeholder="Search by subject code, name, or date..."
+                    value={studentModalSearch}
+                    onChange={(e) => setStudentModalSearch(e.target.value)}
+                    className="w-full text-xs border border-slate-200 rounded-xl pl-9 pr-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-100 sticky top-0 text-slate-700 font-bold uppercase text-[10px]">
+                      <tr>
+                        <th className="py-2.5 px-3">Date & Day</th>
+                        <th className="py-2.5 px-3">Period</th>
+                        <th className="py-2.5 px-3">Subject</th>
+                        <th className="py-2.5 px-3">Faculty Instructor</th>
+                        <th className="py-2.5 px-3">Status</th>
+                        <th className="py-2.5 px-3">Daily Adj.</th>
+                        <th className="py-2.5 px-3">Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredStudentHistory.map((h, i) => (
+                        <tr key={h.recordId || i} className="hover:bg-slate-50">
+                          <td className="py-2 px-3 font-semibold text-slate-800">
+                            {h.date} <span className="text-slate-400 font-normal">({h.day})</span>
+                          </td>
+                          <td className="py-2 px-3 font-bold text-blue-700">
+                            {h.period === 0 ? 'Full Day' : `Period ${h.period}`}
+                          </td>
+                          <td className="py-2 px-3">
+                            <strong className="block text-slate-900">{h.subjectCode}</strong>
+                            <span className="text-[11px] text-slate-500">{h.subjectName}</span>
+                          </td>
+                          <td className="py-2 px-3 text-slate-700">{h.facultyName}</td>
+                          <td className="py-2 px-3">
+                            <span
+                              className={`font-bold text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                                h.status === 'present'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-rose-100 text-rose-800'
+                              }`}
+                            >
+                              {h.status}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 font-mono font-bold text-[11px] text-slate-700">
+                            {h.dailyAdjustmentFormatted || '—'}
+                          </td>
+                          <td className="py-2 px-3 text-slate-500 text-[11px]">{h.remarks || '—'}</td>
+                        </tr>
+                      ))}
+                      {filteredStudentHistory.length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="py-6 text-center text-slate-400">
+                            No session history records matched.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             <div className="flex justify-end pt-2">
               <Button variant="secondary" size="sm" onClick={() => setSelectedStudentReport(null)}>

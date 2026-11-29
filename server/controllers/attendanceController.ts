@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { getPool } from '../config/db';
+import { recalculateStudentsHybridScores } from '../services/hybridAttendanceService';
 
 export const attendanceController = {
   getRecords: async (req: Request, res: Response): Promise<void> => {
@@ -174,25 +175,10 @@ export const attendanceController = {
         );
       }
 
-      // Authoritative PostgreSQL recalculation for each student:
-      // Project rule: calculates ratio percentage clamped between 0 and 100
-      for (const e of entries) {
-        const stdCurrent = await pool.query('SELECT total_classes, attended_classes FROM students WHERE id = $1', [e.studentId]);
-        if (stdCurrent.rows.length > 0) {
-          const prevTotal = stdCurrent.rows[0].total_classes || 0;
-          const prevAttended = stdCurrent.rows[0].attended_classes || 0;
-          const newTotal = prevTotal + 1;
-          const newAttended = prevAttended + (e.status === 'present' ? 1 : 0);
-          const newPct = Number(((newAttended / newTotal) * 100).toFixed(1));
-
-          await pool.query(
-            `UPDATE students 
-             SET total_classes = $1, attended_classes = $2, attendance_percentage = $3
-             WHERE id = $4`,
-            [newTotal, newAttended, newPct, e.studentId]
-          );
-        }
-      }
+      // Authoritative Hybrid Attendance recalculation for each student:
+      // Rules: starts at 0%, separate per day, -2.5% if all absent, (P/T)*0.8 if present >= 1, clamped [0, 100]
+      const studentIds = entries.map((e: any) => e.studentId);
+      await recalculateStudentsHybridScores(studentIds, pool);
 
       res.status(201).json({
         id: recordId,

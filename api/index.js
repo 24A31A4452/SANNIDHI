@@ -31,7 +31,8 @@ var PERSISTED_TABLES = [
   "users",
   "otps",
   "attendance_records",
-  "settings"
+  "settings",
+  "student_daily_scores"
 ];
 var saveTimeout = null;
 async function persistDatabaseToDisk() {
@@ -316,6 +317,20 @@ async function runMigrations(db) {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS student_daily_scores (
+      id VARCHAR(64) PRIMARY KEY,
+      student_id VARCHAR(64) NOT NULL,
+      roll_number VARCHAR(32) NOT NULL,
+      date VARCHAR(32) NOT NULL,
+      total_periods INT NOT NULL,
+      present_periods INT NOT NULL,
+      absent_periods INT NOT NULL,
+      daily_adjustment FLOAT NOT NULL,
+      cumulative_score FLOAT NOT NULL,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(student_id, date)
+    );
+
     -- High-Performance Indexes for Instant Lookups
     CREATE INDEX IF NOT EXISTS idx_users_username ON users (username);
     CREATE INDEX IF NOT EXISTS idx_students_roll ON students (roll_number);
@@ -323,6 +338,8 @@ async function runMigrations(db) {
     CREATE INDEX IF NOT EXISTS idx_faculty_id ON faculty (faculty_id);
     CREATE INDEX IF NOT EXISTS idx_attendance_records_dept ON attendance_records (department_id, year, section);
     CREATE INDEX IF NOT EXISTS idx_otps_user_id ON otps (user_id);
+    CREATE INDEX IF NOT EXISTS idx_student_daily_scores_std ON student_daily_scores (student_id, date);
+    CREATE INDEX IF NOT EXISTS idx_student_daily_scores_date ON student_daily_scores (date);
 
     -- Ensure CSD0001 is active and remove deprecated FAC2021001
     DELETE FROM faculty WHERE faculty_id = 'FAC2021001';
@@ -337,6 +354,7 @@ async function runMigrations(db) {
     if (resetCheck.rows.length === 0) {
       await db.query(`
         DELETE FROM attendance_records;
+        DELETE FROM student_daily_scores;
         UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0;
         INSERT INTO settings (key, value) VALUES ('day1_clean_slate_reset', 'true');
       `);
@@ -1783,6 +1801,139 @@ var classController = {
   }
 };
 
+// server/services/hybridAttendanceService.ts
+function calculateHybridDailyScores(dayPeriodMap) {
+  const sortedDates = Array.from(dayPeriodMap.keys()).sort();
+  let cumulativeScore = 0;
+  const dailyBreakdown = [];
+  for (const dateStr of sortedDates) {
+    const sessions = dayPeriodMap.get(dateStr) || [];
+    const totalPeriods = sessions.length;
+    if (totalPeriods === 0) continue;
+    const presentPeriods = sessions.filter((s) => s.status === "present").length;
+    const absentPeriods = totalPeriods - presentPeriods;
+    let dailyAdjustment = 0;
+    if (presentPeriods === 0) {
+      dailyAdjustment = -2.5;
+    } else {
+      dailyAdjustment = Number((presentPeriods / totalPeriods * 0.8).toFixed(4));
+    }
+    cumulativeScore = Number(Math.max(0, Math.min(100, cumulativeScore + dailyAdjustment)).toFixed(4));
+    const dateObj = /* @__PURE__ */ new Date(dateStr + "T00:00:00");
+    const dayName = dateObj.toLocaleDateString("en-US", { weekday: "long" });
+    const formattedAdj = dailyAdjustment > 0 ? `+${dailyAdjustment.toFixed(2)}%` : `${dailyAdjustment.toFixed(2)}%`;
+    dailyBreakdown.push({
+      date: dateStr,
+      day: dayName,
+      totalPeriods,
+      presentPeriods,
+      absentPeriods,
+      dailyAdjustment,
+      dailyAdjustmentFormatted: formattedAdj,
+      cumulativeScore: Number(cumulativeScore.toFixed(2))
+    });
+  }
+  return {
+    cumulativeScore: Number(cumulativeScore.toFixed(2)),
+    dailyBreakdown
+  };
+}
+async function recalculateStudentHybridScore(studentId, pool2) {
+  const stdRes = await pool2.query("SELECT id, roll_number, full_name FROM students WHERE id = $1", [studentId]);
+  if (stdRes.rows.length === 0) {
+    throw new Error(`Student ${studentId} not found`);
+  }
+  const rollNumber = stdRes.rows[0].roll_number;
+  const attRes = await pool2.query("SELECT id, date, period, entries FROM attendance_records ORDER BY date ASC, period ASC");
+  const dayPeriodMap = /* @__PURE__ */ new Map();
+  for (const row of attRes.rows) {
+    let entries = [];
+    try {
+      entries = typeof row.entries === "string" ? JSON.parse(row.entries) : row.entries || [];
+    } catch {
+      entries = [];
+    }
+    const matched = entries.find((e) => e.studentId === studentId || e.rollNumber === rollNumber);
+    if (matched) {
+      if (!dayPeriodMap.has(row.date)) {
+        dayPeriodMap.set(row.date, []);
+      }
+      dayPeriodMap.get(row.date).push({
+        status: matched.status === "present" ? "present" : "absent",
+        period: Number(row.period)
+      });
+    }
+  }
+  const { cumulativeScore, dailyBreakdown } = calculateHybridDailyScores(dayPeriodMap);
+  const validDates = /* @__PURE__ */ new Set();
+  for (const d of dailyBreakdown) {
+    validDates.add(d.date);
+    const sdsId = `sds-${studentId}-${d.date}`;
+    await pool2.query(
+      `INSERT INTO student_daily_scores (id, student_id, roll_number, date, total_periods, present_periods, absent_periods, daily_adjustment, cumulative_score, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
+       ON CONFLICT (student_id, date) DO UPDATE 
+       SET total_periods = EXCLUDED.total_periods,
+           present_periods = EXCLUDED.present_periods,
+           absent_periods = EXCLUDED.absent_periods,
+           daily_adjustment = EXCLUDED.daily_adjustment,
+           cumulative_score = EXCLUDED.cumulative_score,
+           updated_at = CURRENT_TIMESTAMP`,
+      [
+        sdsId,
+        studentId,
+        rollNumber,
+        d.date,
+        d.totalPeriods,
+        d.presentPeriods,
+        d.absentPeriods,
+        d.dailyAdjustment,
+        d.cumulativeScore
+      ]
+    );
+  }
+  if (validDates.size > 0) {
+    const datePlaceholders = Array.from(validDates).map((_, i) => `$${i + 2}`).join(", ");
+    await pool2.query(
+      `DELETE FROM student_daily_scores WHERE student_id = $1 AND date NOT IN (${datePlaceholders})`,
+      [studentId, ...Array.from(validDates)]
+    );
+  } else {
+    await pool2.query("DELETE FROM student_daily_scores WHERE student_id = $1", [studentId]);
+  }
+  let totalConducted = 0;
+  let presentPeriods = 0;
+  dailyBreakdown.forEach((b) => {
+    totalConducted += b.totalPeriods;
+    presentPeriods += b.presentPeriods;
+  });
+  const absentPeriods = totalConducted - presentPeriods;
+  await pool2.query(
+    `UPDATE students 
+     SET attendance_percentage = $1, total_classes = $2, attended_classes = $3 
+     WHERE id = $4`,
+    [cumulativeScore, totalConducted, presentPeriods, studentId]
+  );
+  const latest = dailyBreakdown.length > 0 ? dailyBreakdown[dailyBreakdown.length - 1] : null;
+  return {
+    studentId,
+    rollNumber,
+    cumulativeScore,
+    latestDailyAdjustment: latest ? latest.dailyAdjustment : null,
+    latestDailyAdjustmentFormatted: latest ? latest.dailyAdjustmentFormatted : "\u2014",
+    totalConducted,
+    presentPeriods,
+    absentPeriods,
+    dailyBreakdown
+  };
+}
+async function recalculateStudentsHybridScores(studentIds, pool2) {
+  const uniqueIds = Array.from(new Set(studentIds));
+  for (const sid of uniqueIds) {
+    await recalculateStudentHybridScore(sid, pool2);
+  }
+}
+
 // server/controllers/attendanceController.ts
 var attendanceController = {
   getRecords: async (req, res) => {
@@ -1953,22 +2104,8 @@ var attendanceController = {
           ]
         );
       }
-      for (const e of entries) {
-        const stdCurrent = await pool2.query("SELECT total_classes, attended_classes FROM students WHERE id = $1", [e.studentId]);
-        if (stdCurrent.rows.length > 0) {
-          const prevTotal = stdCurrent.rows[0].total_classes || 0;
-          const prevAttended = stdCurrent.rows[0].attended_classes || 0;
-          const newTotal = prevTotal + 1;
-          const newAttended = prevAttended + (e.status === "present" ? 1 : 0);
-          const newPct = Number((newAttended / newTotal * 100).toFixed(1));
-          await pool2.query(
-            `UPDATE students 
-             SET total_classes = $1, attended_classes = $2, attendance_percentage = $3
-             WHERE id = $4`,
-            [newTotal, newAttended, newPct, e.studentId]
-          );
-        }
-      }
+      const studentIds = entries.map((e) => e.studentId);
+      await recalculateStudentsHybridScores(studentIds, pool2);
       res.status(201).json({
         id: recordId,
         departmentId,
@@ -2089,7 +2226,7 @@ var reportController = {
         totalAbsentMarks += Number(r.absent_count || 0);
       });
       const totalStudentSessions = totalPresentMarks + totalAbsentMarks;
-      const overallAttendancePct = totalStudentSessions > 0 ? Number((totalPresentMarks / totalStudentSessions * 100).toFixed(1)) : 0;
+      let overallAttendancePct = totalStudentSessions > 0 ? Number((totalPresentMarks / totalStudentSessions * 100).toFixed(1)) : 0;
       const dayMap = {};
       records.forEach((r) => {
         const dStr = r.date;
@@ -2217,8 +2354,7 @@ var reportController = {
       });
       const studentWise = students.map((std) => {
         const history = [];
-        let presentPeriods = 0;
-        let absentPeriods = 0;
+        const dayPeriodMap = /* @__PURE__ */ new Map();
         records.forEach((rec) => {
           let recEntries = [];
           try {
@@ -2231,8 +2367,13 @@ var reportController = {
           );
           if (matchedEntry) {
             const isP = matchedEntry.status === "present";
-            if (isP) presentPeriods++;
-            else absentPeriods++;
+            if (!dayPeriodMap.has(rec.date)) {
+              dayPeriodMap.set(rec.date, []);
+            }
+            dayPeriodMap.get(rec.date).push({
+              status: isP ? "present" : "absent",
+              period: Number(rec.period)
+            });
             const dObj = /* @__PURE__ */ new Date(rec.date + "T00:00:00");
             const dName = dObj.toLocaleDateString("en-US", { weekday: "short" });
             history.push({
@@ -2248,8 +2389,36 @@ var reportController = {
             });
           }
         });
-        const totalConducted = presentPeriods + absentPeriods;
-        const attendancePct = totalConducted > 0 ? Number((presentPeriods / totalConducted * 100).toFixed(1)) : Number(std.attendance_percentage || 0);
+        const { cumulativeScore, dailyBreakdown } = calculateHybridDailyScores(dayPeriodMap);
+        const dayScoreMap = /* @__PURE__ */ new Map();
+        dailyBreakdown.forEach((b) => {
+          dayScoreMap.set(b.date, {
+            dailyAdjustment: b.dailyAdjustment,
+            dailyAdjustmentFormatted: b.dailyAdjustmentFormatted,
+            cumulativeScore: b.cumulativeScore
+          });
+        });
+        const enrichedHistory = history.map((h) => {
+          const dayInfo = dayScoreMap.get(h.date);
+          return {
+            ...h,
+            dailyAdjustment: dayInfo?.dailyAdjustment,
+            dailyAdjustmentFormatted: dayInfo?.dailyAdjustmentFormatted,
+            cumulativeScore: dayInfo?.cumulativeScore
+          };
+        }).sort((a, b) => b.date.localeCompare(a.date) || a.period - b.period);
+        let totalConducted = 0;
+        let presentPeriods = 0;
+        dailyBreakdown.forEach((b) => {
+          totalConducted += b.totalPeriods;
+          presentPeriods += b.presentPeriods;
+        });
+        const absentPeriods = totalConducted - presentPeriods;
+        const finalAttendancePct = records.length > 0 ? cumulativeScore : Number(std.attendance_percentage || 0);
+        const finalConducted = records.length > 0 ? totalConducted : Number(std.total_classes || 0);
+        const finalPresent = records.length > 0 ? presentPeriods : Number(std.attended_classes || 0);
+        const finalAbsent = records.length > 0 ? absentPeriods : Math.max(0, finalConducted - finalPresent);
+        const latestDay = dailyBreakdown.length > 0 ? dailyBreakdown[dailyBreakdown.length - 1] : null;
         return {
           studentId: std.id,
           rollNumber: std.roll_number,
@@ -2258,13 +2427,23 @@ var reportController = {
           academicYear: std.academic_year || "2026-2027",
           year: std.year,
           section: std.section,
-          totalConducted: records.length > 0 ? totalConducted : Number(std.total_classes || 0),
-          presentPeriods: records.length > 0 ? presentPeriods : Number(std.attended_classes || 0),
-          absentPeriods: records.length > 0 ? absentPeriods : Math.max(0, Number(std.total_classes || 0) - Number(std.attended_classes || 0)),
-          attendancePct,
-          history: history.sort((a, b) => b.date.localeCompare(a.date) || a.period - b.period)
+          totalConducted: finalConducted,
+          presentPeriods: finalPresent,
+          absentPeriods: finalAbsent,
+          attendancePct: finalAttendancePct,
+          latestDailyAdjustment: latestDay ? latestDay.dailyAdjustment : null,
+          latestDailyAdjustmentFormatted: latestDay ? latestDay.dailyAdjustmentFormatted : "\u2014",
+          dailyBreakdown,
+          history: enrichedHistory
         };
       });
+      let sumScores = 0;
+      studentWise.forEach((s) => {
+        sumScores += s.attendancePct;
+      });
+      if (studentWise.length > 0) {
+        overallAttendancePct = Number((sumScores / studentWise.length).toFixed(1));
+      }
       res.json({
         summary: {
           totalStudents,
@@ -2379,9 +2558,9 @@ var reportController = {
           department: s.department_name,
           year: s.year,
           section: s.section,
-          totalClasses: s.total_classes || 48,
-          attendedClasses: s.attended_classes || Math.round(48 * pct / 100),
-          absentClasses: (s.total_classes || 48) - (s.attended_classes || Math.round(48 * pct / 100)),
+          totalClasses: Number(s.total_classes || 0),
+          attendedClasses: Number(s.attended_classes || 0),
+          absentClasses: Math.max(0, Number(s.total_classes || 0) - Number(s.attended_classes || 0)),
           attendancePercentage: pct,
           statusCategory
         };

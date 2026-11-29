@@ -24,6 +24,7 @@ const PERSISTED_TABLES = [
   'otps',
   'attendance_records',
   'settings',
+  'student_daily_scores',
 ];
 
 let saveTimeout: any = null;
@@ -335,6 +336,20 @@ async function runMigrations(db: any) {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS student_daily_scores (
+      id VARCHAR(64) PRIMARY KEY,
+      student_id VARCHAR(64) NOT NULL,
+      roll_number VARCHAR(32) NOT NULL,
+      date VARCHAR(32) NOT NULL,
+      total_periods INT NOT NULL,
+      present_periods INT NOT NULL,
+      absent_periods INT NOT NULL,
+      daily_adjustment FLOAT NOT NULL,
+      cumulative_score FLOAT NOT NULL,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(student_id, date)
+    );
+
     -- High-Performance Indexes for Instant Lookups
     CREATE INDEX IF NOT EXISTS idx_users_username ON users (username);
     CREATE INDEX IF NOT EXISTS idx_students_roll ON students (roll_number);
@@ -342,6 +357,8 @@ async function runMigrations(db: any) {
     CREATE INDEX IF NOT EXISTS idx_faculty_id ON faculty (faculty_id);
     CREATE INDEX IF NOT EXISTS idx_attendance_records_dept ON attendance_records (department_id, year, section);
     CREATE INDEX IF NOT EXISTS idx_otps_user_id ON otps (user_id);
+    CREATE INDEX IF NOT EXISTS idx_student_daily_scores_std ON student_daily_scores (student_id, date);
+    CREATE INDEX IF NOT EXISTS idx_student_daily_scores_date ON student_daily_scores (date);
 
     -- Ensure CSD0001 is active and remove deprecated FAC2021001
     DELETE FROM faculty WHERE faculty_id = 'FAC2021001';
@@ -358,6 +375,7 @@ async function runMigrations(db: any) {
     if (resetCheck.rows.length === 0) {
       await db.query(`
         DELETE FROM attendance_records;
+        DELETE FROM student_daily_scores;
         UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0;
         INSERT INTO settings (key, value) VALUES ('day1_clean_slate_reset', 'true');
       `);

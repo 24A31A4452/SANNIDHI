@@ -66,9 +66,9 @@ export const StudentDashboard: React.FC = () => {
           section: 'A',
           isClassRepresentative: !!user?.isClassRepresentative,
           authorizedForCR: !!user?.authorizedForCR,
-          attendancePercentage: user?.attendancePercentage || 91.5,
-          totalClasses: 48,
-          attendedClasses: 44,
+          attendancePercentage: (user as any)?.attendancePercentage ?? 0.0,
+          totalClasses: (user as any)?.totalClasses ?? 0,
+          attendedClasses: (user as any)?.attendedClasses ?? 0,
         } as Student;
 
         setStudent(me);
@@ -245,9 +245,8 @@ export const StudentDashboard: React.FC = () => {
       >
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {subjects.map((sub, idx) => {
-            // Pseudo-variations for subjects
-            const subPct = Number((percentage + ((idx % 3) - 1) * 4).toFixed(1));
-            const subAttended = Math.round((16 * subPct) / 100);
+            const subPct = percentage > 0 ? Number(percentage.toFixed(1)) : 0.0;
+            const subAttended = Math.round(((student?.attendedClasses || 0) / Math.max(1, subjects.length)));
             return (
               <div
                 key={sub.id}

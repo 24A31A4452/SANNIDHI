@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { getPool } from '../config/db';
+import { calculateHybridDailyScores } from '../services/hybridAttendanceService';
 
 export const reportController = {
   getAnalytics: async (req: Request, res: Response): Promise<void> => {
@@ -105,7 +106,7 @@ export const reportController = {
       });
 
       const totalStudentSessions = totalPresentMarks + totalAbsentMarks;
-      const overallAttendancePct = totalStudentSessions > 0
+      let overallAttendancePct = totalStudentSessions > 0
         ? Number(((totalPresentMarks / totalStudentSessions) * 100).toFixed(1))
         : 0;
 
@@ -264,11 +265,10 @@ export const reportController = {
         };
       });
 
-      // 6. Compute Student-wise Attendance Reports (Requirement 4)
+      // 6. Compute Student-wise Attendance Reports with Hybrid Scoring (Requirements 1-6, 11)
       const studentWise = students.map((std: any) => {
         const history: any[] = [];
-        let presentPeriods = 0;
-        let absentPeriods = 0;
+        const dayPeriodMap = new Map<string, Array<{ status: 'present' | 'absent'; period: number }>>();
 
         records.forEach((rec: any) => {
           let recEntries: any[] = [];
@@ -284,8 +284,13 @@ export const reportController = {
 
           if (matchedEntry) {
             const isP = matchedEntry.status === 'present';
-            if (isP) presentPeriods++;
-            else absentPeriods++;
+            if (!dayPeriodMap.has(rec.date)) {
+              dayPeriodMap.set(rec.date, []);
+            }
+            dayPeriodMap.get(rec.date)!.push({
+              status: isP ? 'present' : 'absent',
+              period: Number(rec.period),
+            });
 
             const dObj = new Date(rec.date + 'T00:00:00');
             const dName = dObj.toLocaleDateString('en-US', { weekday: 'short' });
@@ -304,10 +309,44 @@ export const reportController = {
           }
         });
 
-        const totalConducted = presentPeriods + absentPeriods;
-        const attendancePct = totalConducted > 0
-          ? Number(((presentPeriods / totalConducted) * 100).toFixed(1))
-          : Number(std.attendance_percentage || 0);
+        // Compute authoritative hybrid daily scores and cumulative score for this student
+        const { cumulativeScore, dailyBreakdown } = calculateHybridDailyScores(dayPeriodMap);
+
+        // Map daily adjustments and cumulative scores back to history rows
+        const dayScoreMap = new Map<string, { dailyAdjustment: number; dailyAdjustmentFormatted: string; cumulativeScore: number }>();
+        dailyBreakdown.forEach((b) => {
+          dayScoreMap.set(b.date, {
+            dailyAdjustment: b.dailyAdjustment,
+            dailyAdjustmentFormatted: b.dailyAdjustmentFormatted,
+            cumulativeScore: b.cumulativeScore,
+          });
+        });
+
+        const enrichedHistory = history.map((h) => {
+          const dayInfo = dayScoreMap.get(h.date);
+          return {
+            ...h,
+            dailyAdjustment: dayInfo?.dailyAdjustment,
+            dailyAdjustmentFormatted: dayInfo?.dailyAdjustmentFormatted,
+            cumulativeScore: dayInfo?.cumulativeScore,
+          };
+        }).sort((a, b) => b.date.localeCompare(a.date) || a.period - b.period);
+
+        let totalConducted = 0;
+        let presentPeriods = 0;
+        dailyBreakdown.forEach((b) => {
+          totalConducted += b.totalPeriods;
+          presentPeriods += b.presentPeriods;
+        });
+        const absentPeriods = totalConducted - presentPeriods;
+
+        // If no records filtered, use the student's stored cumulative score and counters
+        const finalAttendancePct = records.length > 0 ? cumulativeScore : Number(std.attendance_percentage || 0);
+        const finalConducted = records.length > 0 ? totalConducted : Number(std.total_classes || 0);
+        const finalPresent = records.length > 0 ? presentPeriods : Number(std.attended_classes || 0);
+        const finalAbsent = records.length > 0 ? absentPeriods : Math.max(0, finalConducted - finalPresent);
+
+        const latestDay = dailyBreakdown.length > 0 ? dailyBreakdown[dailyBreakdown.length - 1] : null;
 
         return {
           studentId: std.id,
@@ -317,13 +356,25 @@ export const reportController = {
           academicYear: std.academic_year || '2026-2027',
           year: std.year,
           section: std.section,
-          totalConducted: records.length > 0 ? totalConducted : Number(std.total_classes || 0),
-          presentPeriods: records.length > 0 ? presentPeriods : Number(std.attended_classes || 0),
-          absentPeriods: records.length > 0 ? absentPeriods : Math.max(0, Number(std.total_classes || 0) - Number(std.attended_classes || 0)),
-          attendancePct,
-          history: history.sort((a, b) => b.date.localeCompare(a.date) || a.period - b.period),
+          totalConducted: finalConducted,
+          presentPeriods: finalPresent,
+          absentPeriods: finalAbsent,
+          attendancePct: finalAttendancePct,
+          latestDailyAdjustment: latestDay ? latestDay.dailyAdjustment : null,
+          latestDailyAdjustmentFormatted: latestDay ? latestDay.dailyAdjustmentFormatted : '—',
+          dailyBreakdown,
+          history: enrichedHistory,
         };
       });
+
+      // Overall average across students
+      let sumScores = 0;
+      studentWise.forEach((s) => {
+        sumScores += s.attendancePct;
+      });
+      if (studentWise.length > 0) {
+        overallAttendancePct = Number((sumScores / studentWise.length).toFixed(1));
+      }
 
       res.json({
         summary: {
@@ -433,9 +484,9 @@ export const reportController = {
           department: s.department_name,
           year: s.year,
           section: s.section,
-          totalClasses: s.total_classes || 48,
-          attendedClasses: s.attended_classes || Math.round((48 * pct) / 100),
-          absentClasses: (s.total_classes || 48) - (s.attended_classes || Math.round((48 * pct) / 100)),
+          totalClasses: Number(s.total_classes || 0),
+          attendedClasses: Number(s.attended_classes || 0),
+          absentClasses: Math.max(0, Number(s.total_classes || 0) - Number(s.attended_classes || 0)),
           attendancePercentage: pct,
           statusCategory,
         };

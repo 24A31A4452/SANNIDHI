@@ -91,6 +91,17 @@ export interface SubjectComparisonItem {
   attendancePct: number;
 }
 
+export interface StudentDailyScoreBreakdown {
+  date: string;
+  day: string;
+  totalPeriods: number;
+  presentPeriods: number;
+  absentPeriods: number;
+  dailyAdjustment: number;
+  dailyAdjustmentFormatted: string;
+  cumulativeScore: number;
+}
+
 export interface StudentAttendanceHistoryEntry {
   recordId: string;
   date: string;
@@ -101,6 +112,9 @@ export interface StudentAttendanceHistoryEntry {
   facultyName: string;
   status: 'present' | 'absent';
   remarks: string;
+  dailyAdjustment?: number;
+  dailyAdjustmentFormatted?: string;
+  cumulativeScore?: number;
 }
 
 export interface StudentWiseRow {
@@ -115,6 +129,9 @@ export interface StudentWiseRow {
   presentPeriods: number;
   absentPeriods: number;
   attendancePct: number;
+  latestDailyAdjustment?: number | null;
+  latestDailyAdjustmentFormatted?: string;
+  dailyBreakdown?: StudentDailyScoreBreakdown[];
   history: StudentAttendanceHistoryEntry[];
 }
 
