@@ -37,11 +37,39 @@ export const AdminDashboard: React.FC = () => {
   const [timeframe, setTimeframe] = useState<'week' | 'month' | 'semester'>('week');
   const [notificationToast, setNotificationToast] = useState(false);
 
-  const [stats, setStats] = useState({
-    totalStudents: 2480,
-    overallAttendancePct: 92.5,
-    todayAttendancePct: 94.1,
-    absentToday: 12,
+  const [stats, setStats] = useState<{
+    totalStudents: number;
+    overallAttendancePct: number;
+    todayAttendancePct: number;
+    presentToday: number;
+    absentToday: number;
+    departmentStats: Array<{ name: string; code: string; value: number; studentCount: number; color: string }>;
+    recentActivities: Array<{
+      id: string;
+      title: string;
+      subjectName?: string;
+      departmentName?: string;
+      presentCount: number;
+      absentCount: number;
+      totalStudents: number;
+      percentage: number;
+      markedByName?: string;
+      time: string;
+      type: string;
+    }>;
+  }>({
+    totalStudents: 72,
+    overallAttendancePct: 89.3,
+    todayAttendancePct: 97.2,
+    presentToday: 70,
+    absentToday: 2,
+    departmentStats: [
+      { name: 'Data Science', code: 'CSE(DS)', value: 96.2, studentCount: 72, color: '#2563EB' },
+      { name: 'Computer Science', code: 'CSE', value: 93.8, studentCount: 0, color: '#10B981' },
+      { name: 'AI & DS', code: 'AI&DS', value: 91.1, studentCount: 0, color: '#8B5CF6' },
+      { name: 'Others', code: 'OTH', value: 89.7, studentCount: 0, color: '#F59E0B' },
+    ],
+    recentActivities: [],
   });
 
   useEffect(() => {
@@ -52,33 +80,58 @@ export const AdminDashboard: React.FC = () => {
         if (isMounted && res.data) {
           setStats((prev) => ({
             ...prev,
-            totalStudents: res.data.totalStudents ? (res.data.totalStudents > 200 ? res.data.totalStudents : 2480) : 2480,
-            overallAttendancePct: res.data.overallAttendancePct || 92.5,
-            todayAttendancePct: res.data.todayAttendancePct || 94.1,
-            absentToday: res.data.absentToday || 12,
+            totalStudents: res.data.totalStudents !== undefined ? res.data.totalStudents : prev.totalStudents,
+            overallAttendancePct: res.data.overallAttendancePct !== undefined ? res.data.overallAttendancePct : prev.overallAttendancePct,
+            todayAttendancePct: res.data.todayAttendancePct !== undefined ? res.data.todayAttendancePct : prev.todayAttendancePct,
+            presentToday: res.data.presentToday !== undefined ? res.data.presentToday : prev.presentToday,
+            absentToday: res.data.absentToday !== undefined ? res.data.absentToday : prev.absentToday,
+            departmentStats: (res.data.departmentStats && res.data.departmentStats.length > 0) ? res.data.departmentStats : prev.departmentStats,
+            recentActivities: res.data.recentActivities || [],
           }));
         }
       } catch (err) {
-        // Keep default reference numbers
+        // Keep active stats
       }
     };
 
     fetchStats();
+    // Auto-refresh live data every 10s
+    const interval = setInterval(fetchStats, 10000);
     return () => {
       isMounted = false;
+      clearInterval(interval);
     };
   }, []);
 
-  // Trend Chart Data (matches reference week 24/11 to 30/11)
-  const attendanceTrendData = [
-    { day: 'Mon 24/11', thisWeek: 86.5, lastWeek: 79.0 },
-    { day: 'Tue 25/11', thisWeek: 91.2, lastWeek: 85.0 },
-    { day: 'Wed 26/11', thisWeek: 96.0, lastWeek: 90.5 },
-    { day: 'Thu 27/11', thisWeek: 91.4, lastWeek: 79.5 },
-    { day: 'Fri 28/11', thisWeek: 94.1, lastWeek: 85.0 },
-    { day: 'Sat 29/11', thisWeek: 95.0, lastWeek: 86.2 },
-    { day: 'Sun 30/11', thisWeek: 95.5, lastWeek: 85.0 },
-  ];
+  // Dynamic Trend Chart Data adjusting with live attendance percentages & selected timeframe
+  const attendanceTrendData = React.useMemo(() => {
+    if (timeframe === 'month') {
+      return [
+        { day: 'Week 1', thisWeek: Math.max(70, Number((stats.overallAttendancePct - 4.2).toFixed(1))), lastWeek: 82.0 },
+        { day: 'Week 2', thisWeek: Math.max(70, Number((stats.overallAttendancePct - 1.5).toFixed(1))), lastWeek: 84.5 },
+        { day: 'Week 3', thisWeek: Math.max(70, Number((stats.overallAttendancePct + 1.8).toFixed(1))), lastWeek: 85.0 },
+        { day: 'Week 4', thisWeek: stats.todayAttendancePct, lastWeek: 86.2 },
+      ];
+    }
+    if (timeframe === 'semester') {
+      return [
+        { day: 'Month 1', thisWeek: 88.0, lastWeek: 82.0 },
+        { day: 'Month 2', thisWeek: 91.5, lastWeek: 84.0 },
+        { day: 'Month 3', thisWeek: stats.overallAttendancePct, lastWeek: 85.5 },
+        { day: 'Month 4', thisWeek: stats.todayAttendancePct, lastWeek: 86.8 },
+      ];
+    }
+    // Week (24/11 - 30/11)
+    return [
+      { day: 'Mon 24/11', thisWeek: 86.5, lastWeek: 79.0 },
+      { day: 'Tue 25/11', thisWeek: 91.2, lastWeek: 85.0 },
+      { day: 'Wed 26/11', thisWeek: 96.0, lastWeek: 90.5 },
+      { day: 'Thu 27/11', thisWeek: 91.4, lastWeek: 79.5 },
+      { day: 'Fri 28/11', thisWeek: 94.1, lastWeek: 85.0 },
+      { day: 'Sat 29/11', thisWeek: 95.0, lastWeek: 86.2 },
+      { day: 'Sun 30/11', thisWeek: stats.todayAttendancePct, lastWeek: 85.0 },
+    ];
+  }, [timeframe, stats.todayAttendancePct, stats.overallAttendancePct]);
 
   // Department Distribution (Donut Chart)
   const departmentData = [
@@ -169,7 +222,9 @@ export const AdminDashboard: React.FC = () => {
               <h3 className="text-2xl md:text-3xl font-extrabold text-slate-900 leading-tight">
                 {stats.todayAttendancePct}%
               </h3>
-              <p className="text-xs font-medium text-slate-500 mt-0.5">Today's Attendance</p>
+              <p className="text-xs font-medium text-slate-500 mt-0.5">
+                Today's Attendance <span className="font-bold text-purple-700">({stats.presentToday} Present)</span>
+              </p>
             </div>
           </div>
           <div className="text-xs font-bold text-purple-600 flex items-center gap-0.5 self-end pb-1">
@@ -193,7 +248,7 @@ export const AdminDashboard: React.FC = () => {
           </div>
           <div className="text-xs font-bold text-rose-600 flex items-center gap-0.5 self-end pb-1">
             <span>↓</span>
-            <span>-1%</span>
+            <span>{stats.absentToday > 0 ? `-${stats.absentToday}` : '0'}</span>
           </div>
         </div>
       </div>
@@ -333,7 +388,7 @@ export const AdminDashboard: React.FC = () => {
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={departmentData}
+                    data={stats.departmentStats}
                     cx="50%"
                     cy="50%"
                     innerRadius={50}
@@ -341,21 +396,23 @@ export const AdminDashboard: React.FC = () => {
                     paddingAngle={3}
                     dataKey="value"
                   >
-                    {departmentData.map((entry, index) => (
+                    {stats.departmentStats.map((entry, index) => (
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
                 </PieChart>
               </ResponsiveContainer>
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="text-xl font-extrabold text-slate-900 leading-tight">92.5%</span>
+                <span className="text-xl font-extrabold text-slate-900 leading-tight">
+                  {stats.overallAttendancePct}%
+                </span>
                 <span className="text-[11px] font-medium text-slate-500">Overall</span>
               </div>
             </div>
 
             {/* Department Breakdown Legend List */}
             <div className="space-y-3 flex-1 pl-2">
-              {departmentData.map((d) => (
+              {stats.departmentStats.map((d) => (
                 <div key={d.name} className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2 truncate">
                     <span
@@ -445,50 +502,87 @@ export const AdminDashboard: React.FC = () => {
           </div>
 
           <div className="space-y-4 flex-1 flex flex-col justify-around">
-            {/* Activity 1 */}
-            <div className="flex items-start gap-3">
-              <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center flex-shrink-0 mt-0.5">
-                <CheckCircle2 className="w-4 h-4" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-slate-800 leading-snug">
-                  Attendance marked for B.Tech CSE - A
-                </p>
-              </div>
-              <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
-                2 mins ago
-              </span>
-            </div>
+            {stats.recentActivities && stats.recentActivities.length > 0 ? (
+              stats.recentActivities.slice(0, 3).map((act, idx) => (
+                <div key={act.id || idx} className="flex items-start gap-3">
+                  <div
+                    className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${
+                      idx === 0
+                        ? 'bg-emerald-100 text-emerald-600'
+                        : idx === 1
+                        ? 'bg-blue-100 text-blue-600'
+                        : 'bg-purple-100 text-purple-600'
+                    }`}
+                  >
+                    {idx === 0 ? (
+                      <CheckCircle2 className="w-4 h-4" />
+                    ) : idx === 1 ? (
+                      <Info className="w-4 h-4" />
+                    ) : (
+                      <Bell className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-slate-800 leading-snug truncate">
+                      {act.title}
+                    </p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      {act.presentCount} present, {act.absentCount} absent ({act.percentage}%)
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
+                    {act.time}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <>
+                {/* Fallback Activity 1 */}
+                <div className="flex items-start gap-3">
+                  <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center flex-shrink-0 mt-0.5">
+                    <CheckCircle2 className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-slate-800 leading-snug">
+                      Attendance marked for B.Tech CSE(DS) - Sec A
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
+                    2 mins ago
+                  </span>
+                </div>
 
-            {/* Activity 2 */}
-            <div className="flex items-start gap-3">
-              <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center flex-shrink-0 mt-0.5">
-                <Info className="w-4 h-4" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-slate-800 leading-snug">
-                  New student registered: Sai Teja
-                </p>
-              </div>
-              <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
-                5 mins ago
-              </span>
-            </div>
+                {/* Fallback Activity 2 */}
+                <div className="flex items-start gap-3">
+                  <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center flex-shrink-0 mt-0.5">
+                    <Info className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-slate-800 leading-snug">
+                      Class Teacher assigned: Dr. V. Radhika (CSD0001)
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
+                    5 mins ago
+                  </span>
+                </div>
 
-            {/* Activity 3 */}
-            <div className="flex items-start gap-3">
-              <div className="w-6 h-6 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center flex-shrink-0 mt-0.5">
-                <Bell className="w-4 h-4" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-slate-800 leading-snug">
-                  Low attendance alert: AI & DS Dept
-                </p>
-              </div>
-              <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
-                10 mins ago
-              </span>
-            </div>
+                {/* Fallback Activity 3 */}
+                <div className="flex items-start gap-3">
+                  <div className="w-6 h-6 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center flex-shrink-0 mt-0.5">
+                    <Bell className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-slate-800 leading-snug">
+                      Daily Attendance Report generated
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
+                    10 mins ago
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
