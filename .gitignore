@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-ssr
+*.local
+.tools
+.env.local
+.DS_Store
+thumbs.db

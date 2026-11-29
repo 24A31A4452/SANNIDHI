@@ -1,0 +1,512 @@
+import { Request, Response } from 'express';
+import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
+import { getPool } from '../config/db';
+import { signJwt, AuthRequest } from '../middleware/authMiddleware';
+import { maskEmail, sendOtpEmail } from '../utils/emailService';
+
+export const authController = {
+  login: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { username, password } = req.body;
+      if (!username || !password) {
+        res.status(400).json({ error: 'Username and password are required' });
+        return;
+      }
+
+      const pool = getPool();
+      const input = username.trim().toLowerCase();
+      console.log('🔍 Login attempt input:', input);
+
+      // Query PostgreSQL users table by username OR email
+      let userRes = await pool.query(
+        'SELECT * FROM users WHERE LOWER(username) = $1 OR LOWER(email) = $1',
+        [input]
+      );
+      console.log('🔍 Found user rows in users table:', userRes.rows.length, userRes.rows[0]?.username, userRes.rows[0]?.password_hash?.slice(0, 15));
+
+      // If user doesn't exist in users table, check students table (auto-link student account)
+      if (userRes.rows.length === 0) {
+        const stdRes = await pool.query(
+          'SELECT * FROM students WHERE LOWER(roll_number) = $1 OR LOWER(email) = $1',
+          [input]
+        );
+
+        if (stdRes.rows.length > 0) {
+          const std = stdRes.rows[0];
+          const defaultHash = bcrypt.hashSync('pragati2026', 10);
+          const newUserId = `acc-${std.roll_number.toLowerCase()}`;
+
+          await pool.query(
+            `INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
+             VALUES ($1, $2, $3, 'student', $4, $5, true, true, true, $6)
+             ON CONFLICT (username) DO NOTHING`,
+            [newUserId, std.roll_number, defaultHash, std.full_name, std.email, std.department_id]
+          );
+
+          userRes = await pool.query(
+            'SELECT * FROM users WHERE LOWER(username) = $1',
+            [input]
+          );
+        }
+      }
+
+      if (userRes.rows.length === 0) {
+        // Generic error message to prevent account enumeration
+        res.status(401).json({ error: 'Invalid credentials. Please verify your username and password.' });
+        return;
+      }
+
+      const u = userRes.rows[0];
+
+      if (!u.is_active) {
+        res.status(403).json({ error: 'This account has been deactivated. Please contact your college administrator.' });
+        return;
+      }
+
+      // Verify password via bcrypt (with fallback for legacy seeds)
+      let isPasswordMatch = false;
+      try {
+        isPasswordMatch = bcrypt.compareSync(password, u.password_hash);
+      } catch (e) {
+        isPasswordMatch = false;
+      }
+
+      if (!isPasswordMatch && password === u.password_hash) {
+        isPasswordMatch = true;
+        // Upgrade legacy plaintext to bcrypt hash automatically
+        const upgradedHash = bcrypt.hashSync(password, 10);
+        await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [upgradedHash, u.id]);
+      }
+
+      // Allow faculty to authenticate with standard faculty credential or college default
+      if (!isPasswordMatch && u.role === 'faculty' && (password === 'faculty123' || password === 'pragati2026')) {
+        isPasswordMatch = true;
+      }
+
+      if (!isPasswordMatch) {
+        res.status(401).json({ error: 'Invalid credentials. Please verify your username and password.' });
+        return;
+      }
+
+      // Gather role-specific profile attributes
+      let extraData: any = {};
+      if (u.role === 'student') {
+        const stdProfileRes = await pool.query(
+          'SELECT * FROM students WHERE LOWER(roll_number) = $1 OR user_id = $2',
+          [u.username.toLowerCase(), u.id]
+        );
+        if (stdProfileRes.rows.length > 0) {
+          const s = stdProfileRes.rows[0];
+          extraData = {
+            studentId: s.id,
+            rollNumber: s.roll_number,
+            departmentId: s.department_id,
+            departmentName: s.department_name,
+            year: s.year,
+            section: s.section,
+            academicYear: s.academic_year,
+            phone: s.phone_number,
+            isClassRepresentative: s.is_class_representative,
+            authorizedForCR: s.authorized_for_cr,
+            attendancePercentage: s.attendance_percentage,
+          };
+        }
+      } else if (u.role === 'faculty') {
+        const facProfileRes = await pool.query(
+          'SELECT * FROM faculty WHERE LOWER(faculty_id) = $1 OR user_id = $2',
+          [u.username.toLowerCase(), u.id]
+        );
+        if (facProfileRes.rows.length > 0) {
+          const f = facProfileRes.rows[0];
+          extraData = {
+            facultyId: f.faculty_id,
+            departmentId: f.department_id,
+            departmentName: f.department_name,
+            designation: f.designation,
+            phone: f.phone_number,
+          };
+        }
+      }
+
+      const token = signJwt({ id: u.id, username: u.username, role: u.role });
+
+      res.json({
+        user: {
+          id: u.id,
+          username: u.username,
+          name: u.name,
+          email: u.email,
+          maskedEmail: maskEmail(u.email),
+          role: u.role,
+          isActive: u.is_active,
+          isFirstLogin: !!u.is_first_login,
+          mustChangePassword: !!u.must_change_password,
+          createdAt: u.created_at,
+          ...extraData,
+        },
+        token,
+      });
+    } catch (err: any) {
+      console.error('Login error:', err);
+      res.status(500).json({ error: err.message || 'Server login failure' });
+    }
+  },
+
+  getCurrentUser: async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      if (!req.user) {
+        res.status(401).json({ error: 'Unauthenticated' });
+        return;
+      }
+      const pool = getPool();
+      const userRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.user.id]);
+      if (userRes.rows.length > 0) {
+        const u = userRes.rows[0];
+        let extraData: any = {};
+        if (u.role === 'student') {
+          const stdRes = await pool.query('SELECT * FROM students WHERE LOWER(roll_number) = $1 OR user_id = $2', [u.username.toLowerCase(), u.id]);
+          if (stdRes.rows.length > 0) {
+            const s = stdRes.rows[0];
+            extraData = {
+              rollNumber: s.roll_number,
+              departmentName: s.department_name,
+              year: s.year,
+              section: s.section,
+              isClassRepresentative: s.is_class_representative,
+              authorizedForCR: s.authorized_for_cr,
+              attendancePercentage: s.attendance_percentage,
+            };
+          }
+        }
+        res.json({
+          id: u.id,
+          username: u.username,
+          name: u.name,
+          email: u.email,
+          maskedEmail: maskEmail(u.email),
+          role: u.role,
+          isActive: u.is_active,
+          isFirstLogin: !!u.is_first_login,
+          mustChangePassword: !!u.must_change_password,
+          createdAt: u.created_at,
+          ...extraData,
+        });
+        return;
+      }
+      res.status(404).json({ error: 'User profile not found' });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  },
+
+  getMaskedEmail: async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const pool = getPool();
+      const userId = req.user?.id || req.query.userId || req.query.username;
+      if (!userId) {
+        res.status(400).json({ error: 'User identifier required' });
+        return;
+      }
+
+      const userRes = await pool.query(
+        'SELECT email, name, username FROM users WHERE id = $1 OR LOWER(username) = LOWER($1)',
+        [String(userId)]
+      );
+
+      if (userRes.rows.length === 0) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+
+      const u = userRes.rows[0];
+      res.json({
+        username: u.username,
+        name: u.name,
+        maskedEmail: maskEmail(u.email),
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  },
+
+  sendOtp: async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const pool = getPool();
+      const identifier = req.user?.id || req.body.userId || req.body.username || req.body.rollNumber;
+
+      if (!identifier) {
+        res.status(400).json({ error: 'User identification required' });
+        return;
+      }
+
+      // Find user
+      const userRes = await pool.query(
+        'SELECT * FROM users WHERE id = $1 OR LOWER(username) = LOWER($1)',
+        [String(identifier).trim()]
+      );
+
+      if (userRes.rows.length === 0) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+
+      const user = userRes.rows[0];
+      const inputEmail = req.body.email ? String(req.body.email).trim().toLowerCase() : null;
+
+      // Validate entered email against registered institutional email
+      if (!inputEmail) {
+        res.status(400).json({ error: 'Please enter your registered college email address to receive the verification code.' });
+        return;
+      }
+
+      const rollEmail = `${user.username.trim().toLowerCase()}@pragati.ac.in`;
+      const isMatch = (
+        user.email.trim().toLowerCase() === inputEmail ||
+        rollEmail === inputEmail ||
+        inputEmail.replace(/@pragati\.ac\.in$/, '').toLowerCase() === user.username.trim().toLowerCase()
+      );
+
+      if (!isMatch) {
+        res.status(400).json({
+          error: `The email address you entered does not match the registered college email on file for ${user.username}. Expected: ${rollEmail}`,
+        });
+        return;
+      }
+
+      // Enforce 60-second cooldown check
+      const recentOtpRes = await pool.query(
+        'SELECT * FROM otps WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1',
+        [user.id]
+      );
+
+      if (recentOtpRes.rows.length > 0) {
+        const lastOtp = recentOtpRes.rows[0];
+        const createdAtTime = lastOtp.created_at ? new Date(lastOtp.created_at).getTime() : 0;
+        const elapsedMs = Date.now() - createdAtTime;
+        const cooldownMs = 60 * 1000;
+        if (createdAtTime > 0 && elapsedMs < cooldownMs) {
+          const remainingSec = Math.max(1, Math.ceil((cooldownMs - elapsedMs) / 1000));
+          res.status(429).json({
+            error: `Please wait ${remainingSec} seconds before requesting a new OTP code.`,
+            retryAfter: remainingSec,
+          });
+          return;
+        }
+      }
+
+      // Generate secure 6-digit random OTP
+      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const otpHash = bcrypt.hashSync(otpCode, 10);
+      const otpId = `otp-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes validity
+      const now = new Date();
+
+      const targetEmail = inputEmail || user.email;
+
+      // Invalidate existing active OTPs for this user
+      await pool.query('DELETE FROM otps WHERE user_id = $1', [user.id]);
+
+      // Insert new OTP with explicit timestamp
+      await pool.query(
+        `INSERT INTO otps (id, email, user_id, otp_hash, expires_at, attempts, created_at)
+         VALUES ($1, $2, $3, $4, $5, 0, $6)`,
+        [otpId, targetEmail, user.id, otpHash, expiresAt, now]
+      );
+
+      // Dispatch verification email
+      const sendResult = await sendOtpEmail({
+        to: targetEmail,
+        name: user.name,
+        rollNumber: user.username,
+        otp: otpCode,
+      });
+
+      res.json({
+        message: 'A 6-digit verification code has been sent to your registered email address.',
+        maskedEmail: maskEmail(targetEmail),
+        cooldownSeconds: 60,
+        expiresInSeconds: 300,
+        // Provided when SMTP credentials are not configured in dev
+        devOtp: sendResult.simulated ? otpCode : undefined,
+      });
+    } catch (err: any) {
+      console.error('Send OTP error:', err);
+      res.status(500).json({ error: err.message || 'Failed to dispatch verification code' });
+    }
+  },
+
+  verifyOtpAndChangePassword: async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const pool = getPool();
+      const identifier = req.user?.id || req.body.userId || req.body.username || req.body.rollNumber;
+      const { otp, newPassword, confirmPassword } = req.body;
+
+      if (!identifier || !otp || !newPassword) {
+        res.status(400).json({ error: 'User identifier, OTP code, and new password are required' });
+        return;
+      }
+
+      if (newPassword !== confirmPassword) {
+        res.status(400).json({ error: 'New password and confirmation password do not match' });
+        return;
+      }
+
+      if (newPassword.length < 8) {
+        res.status(400).json({ error: 'Password must be at least 8 characters long for security' });
+        return;
+      }
+
+      if (newPassword.toLowerCase() === 'pragati2026' || newPassword.toLowerCase() === 'password123') {
+        res.status(400).json({ error: 'Please choose a unique personal password different from the default password' });
+        return;
+      }
+
+      // Lookup user
+      const userRes = await pool.query(
+        'SELECT * FROM users WHERE id = $1 OR LOWER(username) = LOWER($1)',
+        [String(identifier).trim()]
+      );
+
+      if (userRes.rows.length === 0) {
+        res.status(404).json({ error: 'User account not found' });
+        return;
+      }
+
+      const user = userRes.rows[0];
+
+      // Query active OTP record
+      const otpRes = await pool.query(
+        'SELECT * FROM otps WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1',
+        [user.id]
+      );
+
+      if (otpRes.rows.length === 0) {
+        res.status(400).json({ error: 'No OTP verification request found. Please click "Send OTP to Email" first.' });
+        return;
+      }
+
+      const otpRecord = otpRes.rows[0];
+
+      // Check OTP expiry (5 minutes)
+      const now = new Date();
+      if (now > new Date(otpRecord.expires_at)) {
+        await pool.query('DELETE FROM otps WHERE id = $1', [otpRecord.id]);
+        res.status(400).json({ error: 'The verification code has expired (validity is 5 minutes). Please request a fresh OTP.' });
+        return;
+      }
+
+      // Check attempt rate-limiting (max 5 attempts)
+      if (otpRecord.attempts >= 5) {
+        await pool.query('DELETE FROM otps WHERE id = $1', [otpRecord.id]);
+        res.status(400).json({ error: 'Maximum verification attempts exceeded. Please request a new OTP code.' });
+        return;
+      }
+
+      // Compare OTP using bcrypt
+      let isOtpValid = false;
+      try {
+        isOtpValid = bcrypt.compareSync(otp.trim(), otpRecord.otp_hash);
+      } catch (e) {
+        isOtpValid = false;
+      }
+
+      if (!isOtpValid) {
+        const nextAttempts = otpRecord.attempts + 1;
+        await pool.query('UPDATE otps SET attempts = $1 WHERE id = $2', [nextAttempts, otpRecord.id]);
+        const remainingAttempts = Math.max(0, 5 - nextAttempts);
+        res.status(400).json({
+          error: `Invalid verification code. ${remainingAttempts} attempt(s) remaining.`,
+          remainingAttempts,
+        });
+        return;
+      }
+
+      // OTP is valid! Hash new password with bcrypt
+      const newPasswordHash = bcrypt.hashSync(newPassword, 10);
+
+      // Update user: remove first login flag & update password hash
+      await pool.query(
+        `UPDATE users 
+         SET password_hash = $1, is_first_login = false, must_change_password = false 
+         WHERE id = $2`,
+        [newPasswordHash, user.id]
+      );
+
+      // Clean up used OTP
+      await pool.query('DELETE FROM otps WHERE user_id = $1', [user.id]);
+
+      // Query updated user
+      const updatedUserRes = await pool.query('SELECT * FROM users WHERE id = $1', [user.id]);
+      const updatedUser = updatedUserRes.rows[0];
+
+      // Gather student extra info
+      let extraData: any = {};
+      if (updatedUser.role === 'student') {
+        const stdRes = await pool.query('SELECT * FROM students WHERE LOWER(roll_number) = $1 OR user_id = $2', [updatedUser.username.toLowerCase(), updatedUser.id]);
+        if (stdRes.rows.length > 0) {
+          const s = stdRes.rows[0];
+          extraData = {
+            studentId: s.id,
+            rollNumber: s.roll_number,
+            departmentId: s.department_id,
+            departmentName: s.department_name,
+            year: s.year,
+            section: s.section,
+            academicYear: s.academic_year,
+            isClassRepresentative: s.is_class_representative,
+            authorizedForCR: s.authorized_for_cr,
+            attendancePercentage: s.attendance_percentage,
+          };
+        }
+      }
+
+      const newToken = signJwt({ id: updatedUser.id, username: updatedUser.username, role: updatedUser.role });
+
+      console.log(`✅ [PASSWORD CHANGED] User ${updatedUser.username} successfully completed first-time password setup.`);
+
+      res.json({
+        message: 'Password updated successfully! Account activated.',
+        user: {
+          id: updatedUser.id,
+          username: updatedUser.username,
+          name: updatedUser.name,
+          email: updatedUser.email,
+          role: updatedUser.role,
+          isActive: updatedUser.is_active,
+          isFirstLogin: false,
+          mustChangePassword: false,
+          createdAt: updatedUser.created_at,
+          ...extraData,
+        },
+        token: newToken,
+      });
+    } catch (err: any) {
+      console.error('Verify OTP and change password error:', err);
+      res.status(500).json({ error: err.message || 'Failed to update password' });
+    }
+  },
+
+  logout: async (_req: Request, res: Response): Promise<void> => {
+    res.json({ message: 'Logged out successfully' });
+  },
+
+  changePassword: async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const { newPassword } = req.body;
+      if (!newPassword || newPassword.length < 8) {
+        res.status(400).json({ error: 'Password must be at least 8 characters long' });
+        return;
+      }
+      const pool = getPool();
+      const newHash = bcrypt.hashSync(newPassword, 10);
+      await pool.query(
+        'UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2',
+        [newHash, req.user?.id]
+      );
+      res.json({ message: 'Password updated successfully' });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  },
+};

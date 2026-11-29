@@ -1,0 +1,222 @@
+import { Request, Response } from 'express';
+import { getPool } from '../config/db';
+
+export const attendanceController = {
+  getRecords: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const pool = getPool();
+      const { departmentId, year, section, subjectId, date, period } = req.query;
+
+      let query = 'SELECT * FROM attendance_records WHERE 1=1';
+      const params: any[] = [];
+      let idx = 1;
+
+      if (departmentId && departmentId !== 'all') { query += ` AND department_id = $${idx++}`; params.push(departmentId); }
+      if (year && year !== 'all') { query += ` AND year = $${idx++}`; params.push(Number(year)); }
+      if (section && section !== 'all') { query += ` AND UPPER(section) = $${idx++}`; params.push(String(section).toUpperCase()); }
+      if (subjectId && subjectId !== 'all') { query += ` AND subject_id = $${idx++}`; params.push(subjectId); }
+      if (date) { query += ` AND date = $${idx++}`; params.push(date); }
+      if (period) { query += ` AND period = $${idx++}`; params.push(Number(period)); }
+
+      query += ' ORDER BY date DESC, period ASC';
+
+      const result = await pool.query(query, params);
+      const mapped = result.rows.map((r: any) => ({
+        id: r.id,
+        departmentId: r.department_id,
+        departmentName: r.department_name,
+        academicYear: r.academic_year,
+        year: r.year,
+        section: r.section,
+        subjectId: r.subject_id,
+        subjectName: r.subject_name,
+        subjectCode: r.subject_code,
+        date: r.date,
+        period: r.period,
+        markedByUserId: r.marked_by_user_id,
+        markedByName: r.marked_by_name,
+        markedByRole: r.marked_by_role,
+        totalStudents: r.total_students,
+        presentCount: r.present_count,
+        absentCount: r.absent_count,
+        attendancePercentage: r.attendance_percentage,
+        entries: JSON.parse(r.entries || '[]'),
+        timestamp: r.timestamp,
+      }));
+
+      res.json(mapped);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  },
+
+  checkDuplicate: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const pool = getPool();
+      const { departmentId, year, section, subjectId, date, period } = req.query;
+
+      const result = await pool.query(
+        `SELECT * FROM attendance_records 
+         WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND subject_id = $4 AND date = $5 AND period = $6`,
+        [departmentId, Number(year), String(section).toUpperCase(), subjectId, date, Number(period)]
+      );
+
+      if (result.rows.length === 0) {
+        res.json(null);
+        return;
+      }
+
+      const r = result.rows[0];
+      res.json({
+        id: r.id,
+        departmentId: r.department_id,
+        departmentName: r.department_name,
+        academicYear: r.academic_year,
+        year: r.year,
+        section: r.section,
+        subjectId: r.subject_id,
+        subjectName: r.subject_name,
+        subjectCode: r.subject_code,
+        date: r.date,
+        period: r.period,
+        markedByUserId: r.marked_by_user_id,
+        markedByName: r.marked_by_name,
+        markedByRole: r.marked_by_role,
+        totalStudents: r.total_students,
+        presentCount: r.present_count,
+        absentCount: r.absent_count,
+        attendancePercentage: r.attendance_percentage,
+        entries: JSON.parse(r.entries || '[]'),
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  },
+
+  saveAttendance: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const pool = getPool();
+      const { departmentId, academicYear, year, section, subjectId, date, period, records, markedBy } = req.body;
+
+      // Get department and subject details
+      const deptRes = await pool.query('SELECT name FROM departments WHERE id = $1', [departmentId]);
+      const subRes = await pool.query('SELECT subject_name, subject_code FROM subjects WHERE id = $1', [subjectId]);
+
+      const deptName = deptRes.rows[0]?.name || 'Department';
+      const subName = subRes.rows[0]?.subject_name || 'Subject';
+      const subCode = subRes.rows[0]?.subject_code || 'SUB';
+
+      const entries: any[] = [];
+      let presentCount = 0;
+      let absentCount = 0;
+
+      for (const rec of records) {
+        const stdRes = await pool.query('SELECT roll_number, full_name FROM students WHERE id = $1', [rec.studentId]);
+        const roll = stdRes.rows[0]?.roll_number || '';
+        const name = stdRes.rows[0]?.full_name || 'Student';
+
+        if (rec.status === 'present') presentCount++;
+        else absentCount++;
+
+        entries.push({
+          studentId: rec.studentId,
+          rollNumber: roll,
+          studentName: name,
+          status: rec.status,
+          remarks: rec.remarks || '',
+        });
+      }
+
+      const total = entries.length;
+      const pct = total > 0 ? Number(((presentCount / total) * 100).toFixed(1)) : 0;
+
+      // Check existing
+      const existing = await pool.query(
+        `SELECT id FROM attendance_records 
+         WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND subject_id = $4 AND date = $5 AND period = $6`,
+        [departmentId, year, section.toUpperCase(), subjectId, date, period]
+      );
+
+      let recordId = `att-${date}-p${period}-${Date.now()}`;
+      if (existing.rows.length > 0) {
+        recordId = existing.rows[0].id;
+        await pool.query(
+          `UPDATE attendance_records 
+           SET present_count = $1, absent_count = $2, attendance_percentage = $3, entries = $4, marked_by_user_id = $5, marked_by_name = $6, marked_by_role = $7, timestamp = CURRENT_TIMESTAMP
+           WHERE id = $8`,
+          [presentCount, absentCount, pct, JSON.stringify(entries), markedBy.userId, markedBy.name, markedBy.role, recordId]
+        );
+      } else {
+        await pool.query(
+          `INSERT INTO attendance_records (id, department_id, department_name, academic_year, year, section, subject_id, subject_name, subject_code, date, period, marked_by_user_id, marked_by_name, marked_by_role, total_students, present_count, absent_count, attendance_percentage, entries)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+          [
+            recordId,
+            departmentId,
+            deptName,
+            academicYear || '2024-2025',
+            year,
+            section.toUpperCase(),
+            subjectId,
+            subName,
+            subCode,
+            date,
+            period,
+            markedBy.userId,
+            markedBy.name,
+            markedBy.role,
+            total,
+            presentCount,
+            absentCount,
+            pct,
+            JSON.stringify(entries),
+          ]
+        );
+      }
+
+      // Authoritative PostgreSQL recalculation for each student:
+      // Project rule: calculates ratio percentage clamped between 0 and 100
+      for (const e of entries) {
+        const stdCurrent = await pool.query('SELECT total_classes, attended_classes FROM students WHERE id = $1', [e.studentId]);
+        if (stdCurrent.rows.length > 0) {
+          const prevTotal = stdCurrent.rows[0].total_classes || 0;
+          const prevAttended = stdCurrent.rows[0].attended_classes || 0;
+          const newTotal = prevTotal + 1;
+          const newAttended = prevAttended + (e.status === 'present' ? 1 : 0);
+          const newPct = Number(((newAttended / newTotal) * 100).toFixed(1));
+
+          await pool.query(
+            `UPDATE students 
+             SET total_classes = $1, attended_classes = $2, attendance_percentage = $3
+             WHERE id = $4`,
+            [newTotal, newAttended, newPct, e.studentId]
+          );
+        }
+      }
+
+      res.status(201).json({
+        id: recordId,
+        departmentId,
+        departmentName: deptName,
+        academicYear,
+        year,
+        section,
+        subjectId,
+        subjectName: subName,
+        subjectCode: subCode,
+        date,
+        period,
+        markedByUserId: markedBy.userId,
+        markedByName: markedBy.name,
+        markedByRole: markedBy.role,
+        totalStudents: total,
+        presentCount,
+        absentCount,
+        attendancePercentage: pct,
+        entries,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  },
+};
