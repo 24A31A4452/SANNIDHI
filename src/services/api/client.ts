@@ -11,7 +11,7 @@ export const apiClient: AxiosInstance = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 10000,
+  timeout: 30000,
 });
 
 // Request Interceptor: Attach JWT Bearer Token
@@ -28,10 +28,21 @@ apiClient.interceptors.request.use(
   }
 );
 
-// Response Interceptor: Global 401 handling
+// Response Interceptor: Global 401 handling & transparent retry on transient network/timeout glitches
 apiClient.interceptors.response.use(
   (response) => response,
-  (error: AxiosError) => {
+  async (error: AxiosError) => {
+    const config = error.config as InternalAxiosRequestConfig & { _retryCount?: number };
+
+    // Retry once if request timed out or transient network drop during backend restart
+    if (config && (!config._retryCount || config._retryCount < 1)) {
+      if (error.code === 'ECONNABORTED' || error.message.includes('timeout') || !error.response) {
+        config._retryCount = (config._retryCount || 0) + 1;
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        return apiClient(config);
+      }
+    }
+
     if (error.response?.status === 401) {
       localStorage.removeItem('SANNIDHI _token');
       localStorage.removeItem('SANNIDHI _user');

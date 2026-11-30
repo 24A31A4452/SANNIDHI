@@ -3585,9 +3585,9 @@ app.use((err, _req, res, _next) => {
 async function startServer() {
   try {
     await initDb();
-    app.listen(PORT, () => {
-      console.log(`\u{1F680} SANNIDHI REST API Server listening on http://localhost:${PORT}/api`);
-      console.log(`\u{1F4E1} Health Check endpoint: http://localhost:${PORT}/api/health`);
+    app.listen(Number(PORT), "0.0.0.0", () => {
+      console.log(`\u{1F680} SANNIDHI REST API Server listening on http://127.0.0.1:${PORT}/api`);
+      console.log(`\u{1F4E1} Health Check endpoint: http://127.0.0.1:${PORT}/api/health`);
     });
   } catch (err) {
     console.error("Failed to initialize server database:", err);
