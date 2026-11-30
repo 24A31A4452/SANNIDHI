@@ -56,8 +56,17 @@ class MockDataStore {
     this.faculty = loadFromStorage('faculty', INITIAL_FACULTY);
     this.subjects = loadFromStorage('subjects', INITIAL_SUBJECTS);
     this.classes = loadFromStorage('classes', INITIAL_CLASSES);
-    this.students = loadFromStorage('students', INITIAL_STUDENTS);
-    this.attendanceRecords = loadFromStorage('attendance', generateInitialAttendance());
+    const loadedStudents = loadFromStorage('students', INITIAL_STUDENTS);
+    this.students = loadedStudents.map((s) => ({
+      ...s,
+      totalClasses: 0,
+      attendedClasses: 0,
+      attendancePercentage: 0.0,
+    }));
+    this.attendanceRecords = [];
+    try {
+      localStorage.removeItem(STORAGE_KEY_PREFIX + 'attendance');
+    } catch {}
     this.accounts = loadFromStorage('accounts', INITIAL_ACCOUNTS);
     this.settings = loadFromStorage('settings', INITIAL_SETTINGS);
   }

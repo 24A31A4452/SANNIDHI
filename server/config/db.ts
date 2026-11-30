@@ -174,7 +174,11 @@ export async function initDb(): Promise<any> {
           );
         }
       }
-      console.log('✅ Database state restored from disk. Preserved all student/faculty/class changes.');
+      // Guarantee clean slate for attendance records and student scores
+      await pool.query('DELETE FROM attendance_records');
+      await pool.query('DELETE FROM student_daily_scores');
+      await pool.query('UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0');
+      console.log('✅ Database state restored from disk. Attendance logs cleared & student attendance verified at 0.0%.');
       restored = true;
     } catch (err) {
       console.warn('⚠️ Disk restore failed, falling back to master seed:', err);
@@ -384,20 +388,16 @@ async function runMigrations(db: any) {
     UPDATE departments SET student_count = 0, faculty_count = 0, total_classes = 0 WHERE code != 'CSE(DS)' AND code != 'CSE';
   `);
 
-  // Day 1 Clean Slate Reset: clear dummy test records and reset student counters once
+  // Day 1 Clean Slate: Ensure all past attendance logs are cleared and all student attendance is strictly 0.0%
   try {
-    const resetCheck = await db.query("SELECT value FROM settings WHERE key = 'day1_clean_slate_reset'");
-    if (resetCheck.rows.length === 0) {
-      await db.query(`
-        DELETE FROM attendance_records;
-        DELETE FROM student_daily_scores;
-        UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0;
-        INSERT INTO settings (key, value) VALUES ('day1_clean_slate_reset', 'true');
-      `);
-      console.log('✅ Day 1 Clean Slate reset applied: Attendance records cleared and student attendance set to 0.0%');
-    }
+    await db.query(`
+      DELETE FROM attendance_records;
+      DELETE FROM student_daily_scores;
+      UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0;
+    `);
+    console.log('✅ Clean Slate Active: All attendance logs cleared and all students set to 0.0% attendance.');
   } catch (resetErr) {
-    console.warn('⚠️ Day 1 Clean Slate check notice:', resetErr);
+    console.warn('⚠️ Clean Slate notice:', resetErr);
   }
 
   console.log('✅ PostgreSQL Schema migrations & indexes complete. Faculty emails updated to @gmail.com.');

@@ -160,7 +160,10 @@ async function initDb() {
           );
         }
       }
-      console.log("\u2705 Database state restored from disk. Preserved all student/faculty/class changes.");
+      await pool.query("DELETE FROM attendance_records");
+      await pool.query("DELETE FROM student_daily_scores");
+      await pool.query("UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0");
+      console.log("\u2705 Database state restored from disk. Attendance logs cleared & student attendance verified at 0.0%.");
       restored = true;
     } catch (err) {
       console.warn("\u26A0\uFE0F Disk restore failed, falling back to master seed:", err);
@@ -365,18 +368,14 @@ async function runMigrations(db) {
     UPDATE departments SET student_count = 0, faculty_count = 0, total_classes = 0 WHERE code != 'CSE(DS)' AND code != 'CSE';
   `);
   try {
-    const resetCheck = await db.query("SELECT value FROM settings WHERE key = 'day1_clean_slate_reset'");
-    if (resetCheck.rows.length === 0) {
-      await db.query(`
-        DELETE FROM attendance_records;
-        DELETE FROM student_daily_scores;
-        UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0;
-        INSERT INTO settings (key, value) VALUES ('day1_clean_slate_reset', 'true');
-      `);
-      console.log("\u2705 Day 1 Clean Slate reset applied: Attendance records cleared and student attendance set to 0.0%");
-    }
+    await db.query(`
+      DELETE FROM attendance_records;
+      DELETE FROM student_daily_scores;
+      UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0;
+    `);
+    console.log("\u2705 Clean Slate Active: All attendance logs cleared and all students set to 0.0% attendance.");
   } catch (resetErr) {
-    console.warn("\u26A0\uFE0F Day 1 Clean Slate check notice:", resetErr);
+    console.warn("\u26A0\uFE0F Clean Slate notice:", resetErr);
   }
   console.log("\u2705 PostgreSQL Schema migrations & indexes complete. Faculty emails updated to @gmail.com.");
 }
