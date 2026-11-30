@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
+import { PageSkeleton } from '../common/PageSkeleton';
 import { cn } from '../../utils/helpers';
 
 export const AppLayout: React.FC = () => {
@@ -25,9 +26,11 @@ export const AppLayout: React.FC = () => {
       >
         <Header onOpenMobileSidebar={() => setMobileOpen(true)} />
 
-        {/* Main page content area */}
+        {/* Main page content area with instant skeleton fallback */}
         <main className="flex-1 p-4 md:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          <Outlet />
+          <Suspense fallback={<PageSkeleton />}>
+            <Outlet />
+          </Suspense>
         </main>
 
         {/* Professional Campus System Footer */}

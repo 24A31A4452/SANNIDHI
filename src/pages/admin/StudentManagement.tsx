@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -51,6 +51,20 @@ export const StudentManagement: React.FC = () => {
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
   const [isCsvModalOpen, setIsCsvModalOpen] = useState<boolean>(false);
   const [csvPreview, setCsvPreview] = useState<any[]>([]);
+
+  // Pagination
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const pageSize = 20;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, selectedDept, selectedYear, selectedSection, selectedStatus]);
+
+  const totalPages = Math.max(1, Math.ceil(students.length / pageSize));
+  const paginatedStudents = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return students.slice(start, start + pageSize);
+  }, [students, currentPage, pageSize]);
 
   // Add/Edit Form
   const {
@@ -421,7 +435,7 @@ export const StudentManagement: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                students.map((student) => {
+                paginatedStudents.map((student) => {
                   const badgeInfo = getAttendanceStatusBadge(student.attendancePercentage || 0);
                   return (
                     <tr key={student.id} className="hover:bg-slate-50/80 transition">
@@ -514,6 +528,52 @@ export const StudentManagement: React.FC = () => {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Footer */}
+        {!loading && students.length > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-slate-50/70 border-t border-slate-200 text-xs text-slate-600">
+            <div>
+              Showing <span className="font-semibold text-slate-900">{Math.min((currentPage - 1) * pageSize + 1, students.length)}</span> to{' '}
+              <span className="font-semibold text-slate-900">{Math.min(currentPage * pageSize, students.length)}</span> of{' '}
+              <span className="font-semibold text-slate-900">{students.length}</span> students
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="py-1 px-2.5 text-xs"
+              >
+                Previous
+              </Button>
+              <div className="flex items-center gap-1 px-1">
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pg) => (
+                  <button
+                    key={pg}
+                    onClick={() => setCurrentPage(pg)}
+                    className={`w-7 h-7 rounded-lg text-xs font-semibold transition ${
+                      currentPage === pg
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {pg}
+                  </button>
+                ))}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="py-1 px-2.5 text-xs"
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
       </Card>
 
       {/* Add / Edit Student Modal */}

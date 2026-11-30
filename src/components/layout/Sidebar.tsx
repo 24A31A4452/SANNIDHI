@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { cn } from '../../utils/helpers';
+import { prefetchRoute } from '../../utils/routePrefetcher';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -159,6 +160,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 key={item.path}
                 to={item.path}
                 onClick={onCloseMobile}
+                onMouseEnter={() => prefetchRoute(item.path)}
                 className={({ isActive }) =>
                   cn(
                     'flex items-center gap-3.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors group relative',

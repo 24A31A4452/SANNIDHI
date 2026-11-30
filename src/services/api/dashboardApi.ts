@@ -1,5 +1,6 @@
 import { apiClient } from './client';
 import { DashboardResponse } from '../../types/dashboard';
+import { apiCache } from './cache';
 
 export interface DashboardFilterParams {
   departmentId?: string;
@@ -12,7 +13,14 @@ export interface DashboardFilterParams {
 
 export const dashboardApi = {
   getStats: async (params?: DashboardFilterParams): Promise<DashboardResponse> => {
-    const res = await apiClient.get<DashboardResponse>('/dashboard/stats', { params });
-    return res.data;
+    const cacheKey = `dashboard:stats:${JSON.stringify(params || {})}`;
+    return apiCache.fetchWithCache(
+      cacheKey,
+      async () => {
+        const res = await apiClient.get<DashboardResponse>('/dashboard/stats', { params });
+        return res.data;
+      },
+      15000 // 15 seconds TTL with immediate stale-while-revalidate
+    );
   },
 };
