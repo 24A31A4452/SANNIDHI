@@ -2,158 +2,377 @@ import { Request, Response } from 'express';
 import { getPool } from '../config/db';
 
 export const dashboardController = {
-  getStats: async (_req: Request, res: Response): Promise<void> => {
+  getStats: async (req: Request, res: Response): Promise<void> => {
     try {
       const pool = getPool();
+      const { departmentId, timeframe = 'week', startDate, endDate } = req.query;
 
-      // Execute live aggregated queries across students, attendance, faculty, and departments
-      const todayStr = new Date().toISOString().split('T')[0];
-      const [
-        studentsCountRes,
-        facultyCountRes,
-        deptCountRes,
-        classCountRes,
-        periodsConductedRes,
-        recordsSumRes,
-        latestAttendanceRes,
-        attendanceRecordsRes,
-        departmentsRes,
-        settingsRes,
-      ] = await Promise.all([
-        pool.query('SELECT COUNT(*) as count FROM students'),
-        pool.query('SELECT COUNT(*) as count FROM faculty'),
-        pool.query('SELECT COUNT(*) as count FROM departments'),
-        pool.query('SELECT COUNT(*) as count FROM classes'),
-        pool.query('SELECT COUNT(*) as count FROM attendance_records'),
-        pool.query('SELECT COALESCE(SUM(present_count), 0) as total_present, COALESCE(SUM(absent_count), 0) as total_absent FROM attendance_records'),
-        pool.query('SELECT * FROM attendance_records ORDER BY timestamp DESC LIMIT 1'),
-        pool.query('SELECT * FROM attendance_records ORDER BY timestamp DESC LIMIT 7'),
-        pool.query(`
-          SELECT 
-            d.id,
-            d.code,
-            d.name,
-            COALESCE(AVG(s.attendance_percentage), 0.0) as avg_percentage,
-            COUNT(s.id) as student_count
-          FROM departments d
-          LEFT JOIN students s ON s.department_id = d.id
-          GROUP BY d.id, d.code, d.name
-          ORDER BY student_count DESC, avg_percentage DESC
-        `),
-        pool.query("SELECT value FROM settings WHERE key = 'system_settings'"),
-      ]);
-
-      const totalStudents = parseInt(studentsCountRes.rows[0].count, 10);
-      const totalFaculty = parseInt(facultyCountRes.rows[0].count, 10);
-      const totalDepartments = parseInt(deptCountRes.rows[0].count, 10);
-      const totalClasses = parseInt(classCountRes.rows[0].count, 10);
-      const totalConductedPeriods = parseInt(periodsConductedRes.rows[0].count, 10);
-
-      const presentRecords = parseInt(recordsSumRes.rows[0].total_present, 10);
-      const absentRecords = parseInt(recordsSumRes.rows[0].total_absent, 10);
-      const totalPeriodRecords = presentRecords + absentRecords;
-
-      // Standard College Overall Attendance Formula: (Total Present / Total Conducted) * 100
-      const overallAttendancePct = totalPeriodRecords > 0
-        ? parseFloat(((presentRecords / totalPeriodRecords) * 100).toFixed(1))
-        : 0.0;
-
-      // Configurable threshold from settings (default: 75.0%)
+      // 1. Fetch system settings for configurable attendance threshold
       let minThreshold = 75.0;
+      let academicYear = '2026-2027';
+      let semester = 'Odd Semester';
       try {
+        const settingsRes = await pool.query("SELECT value FROM settings WHERE key = 'system_settings'");
         if (settingsRes.rows.length > 0) {
           const parsed = JSON.parse(settingsRes.rows[0].value);
           if (parsed?.attendanceRules?.minimumThresholdPercentage) {
             minThreshold = Number(parsed.attendanceRules.minimumThresholdPercentage);
           }
+          if (parsed?.academicYears && parsed.academicYears.length > 0) {
+            const currentAy = parsed.academicYears.find((ay: any) => ay.isCurrent) || parsed.academicYears[0];
+            academicYear = currentAy.yearLabel || academicYear;
+            semester = currentAy.term || semester;
+          }
         }
-      } catch {}
-
-      // Calculate Today's Attendance from the latest live attendance record
-      let todayAttendancePct = 0.0;
-      let presentToday = 0;
-      let absentToday = 0;
-
-      if (latestAttendanceRes.rows.length > 0) {
-        const latest = latestAttendanceRes.rows[0];
-        todayAttendancePct = parseFloat(parseFloat(latest.attendance_percentage).toFixed(1));
-        presentToday = parseInt(latest.present_count, 10);
-        absentToday = parseInt(latest.absent_count, 10);
+      } catch (err) {
+        console.warn('Settings parse fallback in dashboardController:', err);
       }
 
-      // Department breakdown for Donut Chart
-      const colors = ['#2563EB', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#06B6D4'];
-      let departmentStats = departmentsRes.rows.map((d: any, idx: number) => {
-        let name = d.name.replace(/Department of /i, '').replace(/ & Engineering/i, '').trim();
-        if (d.code === 'CSE(DS)') name = 'Data Science';
-        else if (d.code === 'CSE') name = 'Computer Science';
-        else if (d.code === 'ECE') name = 'AI & DS';
+      // 2. Fetch Master Departments
+      const deptRes = await pool.query('SELECT * FROM departments ORDER BY code ASC');
+      const departmentsList = deptRes.rows;
+
+      // 3. Query Students with optional department filter
+      let studentQuery = 'SELECT * FROM students WHERE 1=1';
+      const studentParams: any[] = [];
+      if (departmentId && departmentId !== 'all') {
+        studentQuery += ' AND department_id = $1';
+        studentParams.push(departmentId);
+      }
+      const studentsRes = await pool.query(studentQuery, studentParams);
+      const students = studentsRes.rows;
+      const totalStudents = students.length;
+      const activeStudents = students.filter((s: any) => s.account_status === 'active').length;
+
+      // 4. Query Attendance Records with optional department filter
+      let recordQuery = 'SELECT * FROM attendance_records WHERE 1=1';
+      const recordParams: any[] = [];
+      if (departmentId && departmentId !== 'all') {
+        recordQuery += ' AND department_id = $1';
+        recordParams.push(departmentId);
+      }
+      recordQuery += ' ORDER BY timestamp DESC, date DESC, period DESC';
+      const recordsRes = await pool.query(recordQuery, recordParams);
+      const records = recordsRes.rows;
+
+      // Aggregate overall attendance metrics
+      const totalConductedPeriods = records.length;
+      let presentRecords = 0;
+      let absentRecords = 0;
+
+      records.forEach((r: any) => {
+        presentRecords += Number(r.present_count || 0);
+        absentRecords += Number(r.absent_count || 0);
+      });
+
+      const totalMarked = presentRecords + absentRecords;
+      // Standard Formula: (Total Present / Total Conducted) * 100
+      const overallAttendancePct = totalMarked > 0
+        ? Number(((presentRecords / totalMarked) * 100).toFixed(1))
+        : 0.0;
+
+      const eligibilityStatus = overallAttendancePct >= minThreshold ? 'Eligible' : 'Shortage';
+
+      // 5. Compute Trend Data based on Timeframe
+      const todayObj = new Date();
+      const todayStr = todayObj.toISOString().split('T')[0];
+
+      let trendData: Array<{
+        label: string;
+        name: string;
+        attendancePct: number;
+        presentCount: number;
+        absentCount: number;
+        conductedCount: number;
+      }> = [];
+
+      if (timeframe === 'today') {
+        // Hourly / Period breakdown for Today
+        const todayRecords = records.filter((r: any) => r.date === todayStr);
+        if (todayRecords.length > 0) {
+          // Sort by period
+          const sorted = [...todayRecords].sort((a: any, b: any) => a.period - b.period);
+          trendData = sorted.map((r: any) => ({
+            label: r.period === 0 ? 'Full Day' : `P${r.period}`,
+            name: r.period === 0 ? 'Full Day' : `Period ${r.period}`,
+            attendancePct: Number(Number(r.attendance_percentage).toFixed(1)),
+            presentCount: Number(r.present_count || 0),
+            absentCount: Number(r.absent_count || 0),
+            conductedCount: 1,
+          }));
+        } else {
+          // Empty period slots 1 through 7 for Today
+          trendData = [1, 2, 3, 4, 5, 6, 7].map((p) => ({
+            label: `P${p}`,
+            name: `Period ${p}`,
+            attendancePct: 0.0,
+            presentCount: 0,
+            absentCount: 0,
+            conductedCount: 0,
+          }));
+        }
+      } else if (timeframe === 'month') {
+        // 4 Weeks of the Month
+        // Group records by calendar week of the current month
+        const weekMap: Record<string, { present: number; absent: number; sessions: number }> = {
+          'Week 1': { present: 0, absent: 0, sessions: 0 },
+          'Week 2': { present: 0, absent: 0, sessions: 0 },
+          'Week 3': { present: 0, absent: 0, sessions: 0 },
+          'Week 4': { present: 0, absent: 0, sessions: 0 },
+        };
+
+        records.forEach((r: any) => {
+          if (r.date) {
+            const dayNum = parseInt(r.date.split('-')[2] || '1', 10);
+            let wKey = 'Week 1';
+            if (dayNum > 21) wKey = 'Week 4';
+            else if (dayNum > 14) wKey = 'Week 3';
+            else if (dayNum > 7) wKey = 'Week 2';
+
+            weekMap[wKey].present += Number(r.present_count || 0);
+            weekMap[wKey].absent += Number(r.absent_count || 0);
+            weekMap[wKey].sessions += 1;
+          }
+        });
+
+        trendData = Object.entries(weekMap).map(([wLabel, data]) => {
+          const tot = data.present + data.absent;
+          const pct = tot > 0 ? Number(((data.present / tot) * 100).toFixed(1)) : 0.0;
+          return {
+            label: wLabel,
+            name: wLabel,
+            attendancePct: pct,
+            presentCount: data.present,
+            absentCount: data.absent,
+            conductedCount: data.sessions,
+          };
+        });
+      } else if (timeframe === 'semester') {
+        // Monthly breakdown across Semester (e.g., Aug, Sep, Oct, Nov, Dec)
+        const semesterMonths = ['Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const semMap: Record<string, { present: number; absent: number; sessions: number }> = {};
+        semesterMonths.forEach((m) => {
+          semMap[m] = { present: 0, absent: 0, sessions: 0 };
+        });
+
+        records.forEach((r: any) => {
+          if (r.date) {
+            const mIdx = new Date(r.date).getMonth(); // 7=Aug, 8=Sep, 9=Oct, 10=Nov, 11=Dec
+            const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const mName = monthNames[mIdx];
+            if (semMap[mName]) {
+              semMap[mName].present += Number(r.present_count || 0);
+              semMap[mName].absent += Number(r.absent_count || 0);
+              semMap[mName].sessions += 1;
+            }
+          }
+        });
+
+        trendData = semesterMonths.map((m) => {
+          const data = semMap[m];
+          const tot = data.present + data.absent;
+          const pct = tot > 0 ? Number(((data.present / tot) * 100).toFixed(1)) : 0.0;
+          return {
+            label: m,
+            name: m,
+            attendancePct: pct,
+            presentCount: data.present,
+            absentCount: data.absent,
+            conductedCount: data.sessions,
+          };
+        });
+      } else if (timeframe === 'custom' && startDate && endDate) {
+        // Custom date range: aggregate by unique date
+        const filtered = records.filter((r: any) => r.date >= String(startDate) && r.date <= String(endDate));
+        const dateMap: Record<string, { present: number; absent: number; sessions: number }> = {};
+        filtered.forEach((r: any) => {
+          if (!dateMap[r.date]) dateMap[r.date] = { present: 0, absent: 0, sessions: 0 };
+          dateMap[r.date].present += Number(r.present_count || 0);
+          dateMap[r.date].absent += Number(r.absent_count || 0);
+          dateMap[r.date].sessions += 1;
+        });
+
+        trendData = Object.keys(dateMap).sort().map((dStr) => {
+          const item = dateMap[dStr];
+          const tot = item.present + item.absent;
+          const pct = tot > 0 ? Number(((item.present / tot) * 100).toFixed(1)) : 0.0;
+          return {
+            label: dStr.slice(5), // MM-DD
+            name: dStr,
+            attendancePct: pct,
+            presentCount: item.present,
+            absentCount: item.absent,
+            conductedCount: item.sessions,
+          };
+        });
+      } else {
+        // Default: Week (7 Days - Mon to Sun)
+        const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        const dayDateMap: Record<string, { present: number; absent: number; sessions: number }> = {};
+        dayNames.forEach((d) => {
+          dayDateMap[d] = { present: 0, absent: 0, sessions: 0 };
+        });
+
+        records.forEach((r: any) => {
+          if (r.date) {
+            const dObj = new Date(r.date);
+            const dName = dObj.toLocaleDateString('en-US', { weekday: 'short' });
+            if (dayDateMap[dName]) {
+              dayDateMap[dName].present += Number(r.present_count || 0);
+              dayDateMap[dName].absent += Number(r.absent_count || 0);
+              dayDateMap[dName].sessions += 1;
+            }
+          }
+        });
+
+        trendData = dayNames.map((dName) => {
+          const item = dayDateMap[dName];
+          const tot = item.present + item.absent;
+          const pct = tot > 0 ? Number(((item.present / tot) * 100).toFixed(1)) : 0.0;
+          return {
+            label: dName,
+            name: dName,
+            attendancePct: pct,
+            presentCount: item.present,
+            absentCount: item.absent,
+            conductedCount: item.sessions,
+          };
+        });
+      }
+
+      // 6. Department-wise Attendance Statistics (Requirement 7)
+      const colors = ['#2563EB', '#10B981', '#8B5CF6', '#F59E0B', '#06B6D4', '#EC4899', '#3B82F6'];
+      // Query all students to compute department counts
+      const allStudentsRes = await pool.query('SELECT department_id, count(*) as count FROM students GROUP BY department_id');
+      const deptStudentCountMap: Record<string, number> = {};
+      allStudentsRes.rows.forEach((r: any) => {
+        deptStudentCountMap[r.department_id] = parseInt(r.count, 10);
+      });
+
+      // Compute department attendance strictly from PostgreSQL attendance_records
+      const allRecordsRes = await pool.query('SELECT department_id, present_count, absent_count FROM attendance_records');
+      const deptAttendanceMap: Record<string, { present: number; absent: number; sessions: number }> = {};
+      allRecordsRes.rows.forEach((r: any) => {
+        if (!deptAttendanceMap[r.department_id]) {
+          deptAttendanceMap[r.department_id] = { present: 0, absent: 0, sessions: 0 };
+        }
+        deptAttendanceMap[r.department_id].present += Number(r.present_count || 0);
+        deptAttendanceMap[r.department_id].absent += Number(r.absent_count || 0);
+        deptAttendanceMap[r.department_id].sessions += 1;
+      });
+
+      const departmentStats = departmentsList.map((d: any, idx: number) => {
+        let cleanName = d.name.replace(/Department of /i, '').replace(/ & Engineering/i, '').trim();
+        const stdCount = deptStudentCountMap[d.id] || 0;
+        const attData = deptAttendanceMap[d.id] || { present: 0, absent: 0, sessions: 0 };
+        const totalMarks = attData.present + attData.absent;
+        const pct = totalMarks > 0 ? Number(((attData.present / totalMarks) * 100).toFixed(1)) : 0.0;
+
         return {
-          name,
+          id: d.id,
+          name: cleanName,
+          fullName: d.name,
           code: d.code,
-          value: parseFloat(parseFloat(d.avg_percentage).toFixed(1)),
-          studentCount: parseInt(d.student_count, 10),
+          totalStudents: stdCount,
+          conductedPeriods: attData.sessions,
+          presentRecords: attData.present,
+          absentRecords: attData.absent,
+          attendancePct: pct,
+          status: pct >= minThreshold ? ('Eligible' as const) : ('Shortage' as const),
           color: colors[idx % colors.length],
         };
       });
 
-      if (departmentStats.length === 0 || departmentStats.every((d: any) => d.studentCount === 0)) {
-        departmentStats = [
-          { name: 'Data Science', code: 'CSE(DS)', value: overallAttendancePct, studentCount: totalStudents, color: '#2563EB' },
-          { name: 'Computer Science', code: 'CSE', value: 0.0, studentCount: 0, color: '#10B981' },
-          { name: 'AI & DS', code: 'AI&DS', value: 0.0, studentCount: 0, color: '#8B5CF6' },
-          { name: 'Others', code: 'OTH', value: 0.0, studentCount: 0, color: '#F59E0B' },
-        ];
-      } else if (departmentStats.length > 4) {
-        const top3 = departmentStats.slice(0, 3);
-        const others = departmentStats.slice(3);
-        const othersAvg = parseFloat((others.reduce((acc: number, cur: any) => acc + cur.value, 0) / others.length).toFixed(1));
-        const othersCount = others.reduce((acc: number, cur: any) => acc + cur.studentCount, 0);
-        departmentStats = [
-          ...top3,
-          { name: 'Others', code: 'OTH', value: othersAvg || 0.0, studentCount: othersCount, color: '#F59E0B' },
-        ];
-      }
-
-      // Format Recent Activities from live records
-      const recentActivities = attendanceRecordsRes.rows.map((r: any) => {
+      // 7. Recent Attendance Activity (Requirement 8)
+      const recentActivities = records.slice(0, 8).map((r: any) => {
         const diffMs = Date.now() - new Date(r.timestamp || r.date).getTime();
         const diffMins = Math.floor(diffMs / 60000);
         let timeLabel = `${diffMins} mins ago`;
         if (diffMins < 1) timeLabel = 'Just now';
-        else if (diffMins >= 60 && diffMins < 1440) timeLabel = `${Math.floor(diffMins / 60)} hours ago`;
+        else if (diffMins >= 60 && diffMins < 1440) timeLabel = `${Math.floor(diffMins / 60)} hrs ago`;
         else if (diffMins >= 1440) timeLabel = `${Math.floor(diffMins / 1440)} days ago`;
 
         return {
           id: r.id,
-          title: `Attendance marked for ${r.subject_code || r.department_name} (Year ${r.year} - Sec ${r.section})`,
+          date: r.date,
+          period: r.period,
+          periodLabel: r.period === 0 ? 'Full Day' : `Period ${r.period}`,
+          subjectCode: r.subject_code,
           subjectName: r.subject_name,
+          facultyName: r.marked_by_name,
           departmentName: r.department_name,
-          presentCount: parseInt(r.present_count, 10),
-          absentCount: parseInt(r.absent_count, 10),
-          totalStudents: parseInt(r.total_students, 10),
-          percentage: parseFloat(parseFloat(r.attendance_percentage).toFixed(1)),
-          markedByName: r.marked_by_name,
-          time: timeLabel,
-          type: 'attendance',
+          year: r.year,
+          section: r.section,
+          totalStudents: Number(r.total_students || 0),
+          presentCount: Number(r.present_count || 0),
+          absentCount: Number(r.absent_count || 0),
+          attendancePct: Number(Number(r.attendance_percentage || 0).toFixed(1)),
+          status: 'Submitted & Verified',
+          timestamp: timeLabel,
         };
       });
 
+      // 8. Students Requiring Attention ("Attendance Alerts" - Requirement 9)
+      // Only include students whose attendance is below minThreshold (75%)
+      const shortageStudents = students
+        .filter((s: any) => Number(s.attendance_percentage || 0) < minThreshold)
+        .sort((a: any, b: any) => Number(a.attendance_percentage || 0) - Number(b.attendance_percentage || 0))
+        .map((s: any) => {
+          const attPct = Number(Number(s.attendance_percentage || 0).toFixed(1));
+          const shortage = Math.max(0, Number((minThreshold - attPct).toFixed(1)));
+          return {
+            id: s.id,
+            studentName: s.full_name,
+            rollNumber: s.roll_number,
+            department: s.department_name,
+            year: s.year,
+            section: s.section,
+            attendancePct: attPct,
+            shortagePct: shortage,
+            conductedPeriods: Number(s.total_classes || 0),
+            attendedPeriods: Number(s.attended_classes || 0),
+            status: attPct < 65.0 ? ('Critical Shortage' as const) : ('Shortage Warning' as const),
+          };
+        });
+
+      // 9. Department Filter Options for UI Dropdown
+      const departmentFilterOptions = [
+        { id: 'all', name: 'All Departments', code: 'ALL' },
+        ...departmentsList.map((d: any) => ({
+          id: d.id,
+          name: d.name.replace(/Department of /i, '').replace(/ & Engineering/i, '').trim(),
+          code: d.code,
+        })),
+      ];
+
       res.json({
-        totalStudents,
-        totalFaculty,
-        totalDepartments,
-        totalClasses,
-        totalConductedPeriods,
-        presentRecords,
-        absentRecords,
-        todayAttendancePct,
-        presentToday,
-        absentToday,
-        overallAttendancePct,
-        minThreshold,
+        summary: {
+          totalStudents,
+          activeStudents,
+          totalConductedPeriods,
+          presentRecords,
+          absentRecords,
+          overallAttendancePct,
+          eligibilityStatus,
+          minThreshold,
+          totalDepartments: departmentsList.length,
+        },
+        academicContext: {
+          academicYear,
+          semester,
+          currentDateFormatted: new Intl.DateTimeFormat('en-GB', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          }).format(todayObj),
+          departments: departmentFilterOptions,
+        },
+        trend: trendData,
         departmentStats,
         recentActivities,
+        attendanceAlerts: shortageStudents.slice(0, 6),
+        totalShortageCount: shortageStudents.length,
       });
     } catch (err: any) {
       console.error('Error computing dashboard statistics:', err);

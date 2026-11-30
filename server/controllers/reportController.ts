@@ -517,7 +517,7 @@ export const reportController = {
             minThreshold = Number(parsed.attendanceRules.minimumThresholdPercentage);
           }
         }
-      } catch (err) {}
+      } catch (err) { }
 
       let query = 'SELECT * FROM students WHERE 1=1';
       const params: any[] = [];
