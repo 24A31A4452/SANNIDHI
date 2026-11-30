@@ -372,6 +372,12 @@ async function runMigrations(db: any) {
     UPDATE users SET password_hash = '${bcrypt.hashSync('PEC@1234!', 10)}' WHERE username = 'admin';
     UPDATE users SET password_hash = '${bcrypt.hashSync('DS@PRAG', 10)}', is_first_login = true, must_change_password = true WHERE role = 'faculty';
 
+    -- Synchronize all faculty accounts to users table so any Faculty ID can immediately log in with DS@PRAG
+    INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
+    SELECT 'acc-' || LOWER(faculty_id), UPPER(faculty_id), '${bcrypt.hashSync('DS@PRAG', 10)}', 'faculty', full_name, email, true, true, true, department_id
+    FROM faculty
+    ON CONFLICT (username) DO UPDATE SET password_hash = '${bcrypt.hashSync('DS@PRAG', 10)}', name = EXCLUDED.name, email = EXCLUDED.email, department_id = EXCLUDED.department_id;
+
     -- Synchronize department counters to match live faculty & student records
     UPDATE departments SET student_count = 72, faculty_count = 1, total_classes = 1 WHERE code = 'CSE(DS)';
     UPDATE departments SET student_count = 0, faculty_count = 1, total_classes = 1 WHERE code = 'CSE';

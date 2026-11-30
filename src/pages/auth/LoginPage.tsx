@@ -35,7 +35,12 @@ export const LoginPage: React.FC = () => {
     try {
       setIsSubmitting(true);
       setErrorMessage(null);
-      const loggedUser = await login(data);
+      const cleanData: LoginFormData = {
+        ...data,
+        username: data.username.trim(),
+        password: data.password.trim(),
+      };
+      const loggedUser = await login(cleanData);
 
       // Mandatory redirection if first time login or must change password
       if (loggedUser.isFirstLogin || loggedUser.mustChangePassword) {
@@ -52,7 +57,8 @@ export const LoginPage: React.FC = () => {
         navigate('/student/dashboard');
       }
     } catch (err: any) {
-      setErrorMessage(err.message || 'Login failed. Please check your credentials.');
+      const serverMsg = err.response?.data?.error;
+      setErrorMessage(serverMsg || err.message || 'Login failed. Please check your credentials.');
     } finally {
       setIsSubmitting(false);
     }

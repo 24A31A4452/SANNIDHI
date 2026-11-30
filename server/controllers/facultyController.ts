@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
-import { getPool } from '../config/db';
+import bcrypt from 'bcryptjs';
+import { getPool, persistDatabaseToDisk } from '../config/db';
 
 export const facultyController = {
   getAll: async (req: Request, res: Response): Promise<void> => {
@@ -55,13 +56,17 @@ export const facultyController = {
       const pool = getPool();
       const d = req.body;
       const id = `fac-${Date.now()}`;
+      const facultyIdUpper = d.facultyId.trim().toUpperCase();
+      const userId = `acc-${facultyIdUpper.toLowerCase()}`;
+      const defaultHash = bcrypt.hashSync('DS@PRAG', 10);
 
+      // 1. Insert into faculty profile
       await pool.query(
         `INSERT INTO faculty (id, faculty_id, full_name, email, phone_number, department_id, department_name, designation, qualification, account_status, assigned_classes, assigned_subjects, joining_date)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
           id,
-          d.facultyId.toUpperCase(),
+          facultyIdUpper,
           d.fullName,
           d.email,
           d.phoneNumber,
@@ -76,7 +81,16 @@ export const facultyController = {
         ]
       );
 
-      res.status(201).json({ id, ...d });
+      // 2. Automatically create login credentials with default institutional password DS@PRAG
+      await pool.query(
+        `INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
+         VALUES ($1, $2, $3, 'faculty', $4, $5, true, true, true, $6)
+         ON CONFLICT (username) DO UPDATE SET password_hash = $3, name = $4, email = $5, department_id = $6`,
+        [userId, facultyIdUpper, defaultHash, d.fullName, d.email, d.departmentId]
+      );
+
+      await persistDatabaseToDisk();
+      res.status(201).json({ id, ...d, facultyId: facultyIdUpper });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -92,7 +106,7 @@ export const facultyController = {
       const values: any[] = [];
       let idx = 1;
 
-      if (d.facultyId) { setClauses.push(`faculty_id = $${idx++}`); values.push(d.facultyId.toUpperCase()); }
+      if (d.facultyId) { setClauses.push(`faculty_id = $${idx++}`); values.push(d.facultyId.trim().toUpperCase()); }
       if (d.fullName) { setClauses.push(`full_name = $${idx++}`); values.push(d.fullName); }
       if (d.email) { setClauses.push(`email = $${idx++}`); values.push(d.email); }
       if (d.phoneNumber) { setClauses.push(`phone_number = $${idx++}`); values.push(d.phoneNumber); }
@@ -109,6 +123,22 @@ export const facultyController = {
         await pool.query(`UPDATE faculty SET ${setClauses.join(', ')} WHERE id = $${idx} OR LOWER(faculty_id) = LOWER($${idx})`, values);
       }
 
+      // Synchronize with users table
+      if (d.fullName || d.email || d.departmentId || d.accountStatus || d.facultyId) {
+        const isActive = d.accountStatus ? d.accountStatus === 'active' : true;
+        await pool.query(
+          `UPDATE users 
+           SET name = COALESCE($1, name), 
+               email = COALESCE($2, email), 
+               department_id = COALESCE($3, department_id),
+               is_active = $4,
+               username = COALESCE($5, username)
+           WHERE id = $6 OR LOWER(username) = LOWER($7)`,
+          [d.fullName || null, d.email || null, d.departmentId || null, isActive, d.facultyId ? d.facultyId.trim().toUpperCase() : null, id, id]
+        );
+      }
+
+      await persistDatabaseToDisk();
       res.json({ message: 'Faculty updated successfully' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -120,6 +150,8 @@ export const facultyController = {
       const pool = getPool();
       const { id } = req.params;
       await pool.query('DELETE FROM faculty WHERE id = $1 OR LOWER(faculty_id) = LOWER($1)', [id]);
+      await pool.query('DELETE FROM users WHERE id = $1 OR LOWER(username) = LOWER($1)', [id]);
+      await persistDatabaseToDisk();
       res.json({ message: 'Faculty removed successfully' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
