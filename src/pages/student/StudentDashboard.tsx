@@ -109,11 +109,35 @@ export const StudentDashboard: React.FC = () => {
     fetchStudentData();
   }, [user]);
 
-  const percentage = student?.attendancePercentage ?? 0.0;
-  const badgeInfo = getAttendanceStatusBadge(percentage, minThreshold);
-  const totalClasses = student?.totalClasses ?? 0;
-  const attendedClasses = student?.attendedClasses ?? 0;
+  // Derive live counts from allAttendanceRecords for the student:
+  const rollUpper = (student?.rollNumber || user?.rollNumber || user?.username || '').toUpperCase();
+  const studentId = student?.id || user?.id;
+
+  let liveConducted = 0;
+  let liveAttended = 0;
+
+  if (allAttendanceRecords && allAttendanceRecords.length > 0) {
+    allAttendanceRecords.forEach((record) => {
+      const entry = record.entries?.find(
+        (e: any) =>
+          (e.rollNumber && e.rollNumber.toUpperCase() === rollUpper) ||
+          (e.studentId && e.studentId === studentId)
+      );
+      if (entry) {
+        liveConducted++;
+        if (entry.status === 'present') {
+          liveAttended++;
+        }
+      }
+    });
+  }
+
+  // Authoritative metrics: use live records count if available; otherwise use student profile counts (which default to 0 on Day 1)
+  const totalClasses = liveConducted > 0 ? liveConducted : (student?.totalClasses ?? 0);
+  const attendedClasses = liveConducted > 0 ? liveAttended : (student?.attendedClasses ?? 0);
   const absentClasses = Math.max(0, totalClasses - attendedClasses);
+  const percentage = totalClasses > 0 ? Number(((attendedClasses / totalClasses) * 100).toFixed(1)) : 0.0;
+  const badgeInfo = getAttendanceStatusBadge(percentage, minThreshold);
 
   return (
     <div className="space-y-6">
@@ -160,7 +184,7 @@ export const StudentDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Attendance Benchmark Metric Gauges (Requirement 7 & 8) */}
+      {/* Attendance Benchmark Metric Gauges */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {/* Overall Percentage Card */}
         <Card padding="md" className="md:col-span-1 border-t-4 border-t-blue-600 bg-white shadow-soft flex flex-col justify-between">
@@ -170,9 +194,13 @@ export const StudentDashboard: React.FC = () => {
                 Semester Attendance
               </span>
               <span
-                className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${badgeInfo.className}`}
+                className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
+                  totalClasses === 0
+                    ? 'bg-slate-100 text-slate-600 border-slate-200'
+                    : badgeInfo.className
+                }`}
               >
-                {badgeInfo.label}
+                {totalClasses === 0 ? 'Not Started' : badgeInfo.label}
               </span>
             </div>
             <div className="mt-3 flex items-baseline gap-2">
@@ -180,7 +208,9 @@ export const StudentDashboard: React.FC = () => {
               <span className="text-xs text-slate-400 font-medium">Req: {minThreshold}%</span>
             </div>
             <p className="text-xs text-slate-500 mt-2">
-              {percentage >= minThreshold
+              {totalClasses === 0
+                ? 'Academic session starting with a clean slate (0 conducted sessions).'
+                : percentage >= minThreshold
                 ? `Attendance satisfies mandatory ${minThreshold}% requirement (Eligible).`
                 : `Attendance is below mandatory ${minThreshold}% requirement (Shortage).`}
             </p>
@@ -189,34 +219,22 @@ export const StudentDashboard: React.FC = () => {
           <div className="w-full bg-slate-100 rounded-full h-2.5 mt-4 overflow-hidden">
             <div
               className={`h-2.5 rounded-full transition-all duration-500 ${
-                percentage >= minThreshold ? 'bg-emerald-500' : 'bg-rose-500'
+                totalClasses === 0
+                  ? 'bg-slate-300'
+                  : percentage >= minThreshold
+                  ? 'bg-emerald-500'
+                  : 'bg-rose-500'
               }`}
               style={{ width: `${Math.min(100, percentage)}%` }}
             />
           </div>
         </Card>
 
-        {/* Total Periods Conducted */}
-        <Card padding="sm" className="border-l-4 border-l-slate-700">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Total Conducted
-            </span>
-            <div className="p-2 bg-slate-100 text-slate-700 rounded-lg">
-              <CalendarCheck2 className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2">
-            <h3 className="text-2xl font-bold text-slate-900">{totalClasses}</h3>
-            <p className="text-[11px] text-slate-500 font-medium mt-0.5">Periods Conducted</p>
-          </div>
-        </Card>
-
-        {/* Periods Attended */}
+        {/* PRESENT CLASSES */}
         <Card padding="sm" className="border-l-4 border-l-emerald-600">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Periods Attended
+              PRESENT CLASSES
             </span>
             <div className="p-2 bg-emerald-50 text-emerald-700 rounded-lg">
               <CheckCircle2 className="w-4 h-4" />
@@ -224,15 +242,15 @@ export const StudentDashboard: React.FC = () => {
           </div>
           <div className="mt-2">
             <h3 className="text-2xl font-bold text-slate-900">{attendedClasses}</h3>
-            <p className="text-[11px] text-emerald-600 font-medium mt-0.5">Present Periods</p>
+            <p className="text-[11px] text-emerald-600 font-medium mt-0.5">Classes Attended</p>
           </div>
         </Card>
 
-        {/* Periods Absent */}
+        {/* ABSENT CLASSES */}
         <Card padding="sm" className="border-l-4 border-l-rose-600">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Periods Absent
+              ABSENT CLASSES
             </span>
             <div className="p-2 bg-rose-50 text-rose-700 rounded-lg">
               <XCircle className="w-4 h-4" />
@@ -240,7 +258,23 @@ export const StudentDashboard: React.FC = () => {
           </div>
           <div className="mt-2">
             <h3 className="text-2xl font-bold text-slate-900">{absentClasses}</h3>
-            <p className="text-[11px] text-rose-600 font-medium mt-0.5">Absent Periods</p>
+            <p className="text-[11px] text-rose-600 font-medium mt-0.5">Classes Missed</p>
+          </div>
+        </Card>
+
+        {/* TOTAL LECTURES */}
+        <Card padding="sm" className="border-l-4 border-l-slate-700">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              TOTAL LECTURES
+            </span>
+            <div className="p-2 bg-slate-100 text-slate-700 rounded-lg">
+              <CalendarCheck2 className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <h3 className="text-2xl font-bold text-slate-900">{totalClasses}</h3>
+            <p className="text-[11px] text-slate-500 font-medium mt-0.5">Sessions Conducted</p>
           </div>
         </Card>
       </div>
@@ -273,7 +307,13 @@ export const StudentDashboard: React.FC = () => {
               if (e?.status === 'present') subAttended++;
             });
             const subPct = subTotal > 0 ? Number(((subAttended / subTotal) * 100).toFixed(1)) : 0.0;
-            const subEligible = subPct >= minThreshold;
+            const subEligible = subTotal > 0 ? subPct >= minThreshold : true;
+            const subBadgeLabel = subTotal === 0 ? 'Not Started' : subEligible ? 'Eligible' : 'Shortage';
+            const subBadgeClass = subTotal === 0
+              ? 'bg-slate-100 text-slate-600 border-slate-200'
+              : subEligible
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : 'bg-rose-50 text-rose-700 border-rose-200';
 
             return (
               <div
@@ -287,13 +327,9 @@ export const StudentDashboard: React.FC = () => {
                   <div className="flex items-center gap-1.5">
                     <span className="font-bold text-xs text-slate-800">{subPct}%</span>
                     <span
-                      className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${
-                        subEligible
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-rose-50 text-rose-700 border-rose-200'
-                      }`}
+                      className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${subBadgeClass}`}
                     >
-                      {subEligible ? 'Eligible' : 'Shortage'}
+                      {subBadgeLabel}
                     </span>
                   </div>
                 </div>

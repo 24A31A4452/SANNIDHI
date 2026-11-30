@@ -116,7 +116,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   SANNIDHI
                 </span>
                 <span className="text-[10px] text-slate-400 font-medium tracking-wider uppercase mt-1">
-                  Attendance ERP
+                  Attendance System
                 </span>
               </div>
             )}

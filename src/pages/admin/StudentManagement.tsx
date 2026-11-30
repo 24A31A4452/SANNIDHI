@@ -454,9 +454,13 @@ export const StudentManagement: React.FC = () => {
                             {student.attendancePercentage || 0}%
                           </span>
                           <span
-                            className={`text-[10px] px-1.5 py-0.5 rounded-full border ${badgeInfo.className}`}
+                            className={`text-[10px] px-1.5 py-0.5 rounded-full border ${
+                              (student.totalClasses || 0) === 0
+                                ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                : badgeInfo.className
+                            }`}
                           >
-                            {badgeInfo.label}
+                            {(student.totalClasses || 0) === 0 ? 'Not Started' : badgeInfo.label}
                           </span>
                         </div>
                       </td>

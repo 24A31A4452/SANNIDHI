@@ -133,7 +133,7 @@ export const AdminDashboard: React.FC = () => {
 
   const academicContext = dashboardData?.academicContext || {
     academicYear: '2026-2027',
-    semester: 'Odd Semester',
+    semester: 'Even Semester',
     currentDateFormatted: new Intl.DateTimeFormat('en-GB', {
       weekday: 'long',
       day: 'numeric',
@@ -326,12 +326,18 @@ export const AdminDashboard: React.FC = () => {
             <span className="text-xs font-semibold text-slate-500">Overall Attendance</span>
             <span
               className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                summary.overallAttendancePct >= summary.minThreshold
+                summary.totalConductedPeriods === 0
+                  ? 'bg-slate-100 text-slate-600 border-slate-200'
+                  : summary.overallAttendancePct >= summary.minThreshold
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : 'bg-rose-50 text-rose-700 border-rose-200'
               }`}
             >
-              {summary.overallAttendancePct >= summary.minThreshold ? 'Eligible' : 'Shortage'}
+              {summary.totalConductedPeriods === 0
+                ? 'Not Started'
+                : summary.overallAttendancePct >= summary.minThreshold
+                ? 'Eligible'
+                : 'Shortage'}
             </span>
           </div>
           <div className="mt-2">

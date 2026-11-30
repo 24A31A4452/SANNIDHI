@@ -30,10 +30,10 @@ export const AppLayout: React.FC = () => {
           <Outlet />
         </main>
 
-        {/* Professional ERP Footer */}
+        {/* Professional Campus System Footer */}
         <footer className="border-t border-slate-200/80 bg-white py-3 px-6 text-center text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>&copy; {new Date().getFullYear()} SANNIDHI – Smart Attendance System (SANNIDHI ) • All Rights Reserved</span>
-          <span className="text-[11px] text-slate-400">Enterprise College ERP Edition v1.0.0</span>
+          <span>&copy; {new Date().getFullYear()} SANNIDHI – Smart Attendance System (SANNIDHI) • All Rights Reserved</span>
+          <span className="text-[11px] text-slate-400">Campus Attendance Edition v1.0.0</span>
         </footer>
       </div>
     </div>

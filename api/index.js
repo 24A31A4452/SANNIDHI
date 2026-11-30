@@ -2978,9 +2978,9 @@ var DEFAULT_SETTINGS = {
       id: "ay-26-27",
       yearLabel: "2026-2027",
       isCurrent: true,
-      term: "Odd Semester",
-      startDate: "2026-08-01",
-      endDate: "2026-12-20"
+      term: "Even Semester",
+      startDate: "2026-12-21",
+      endDate: "2027-05-15"
     }
   ],
   attendanceRules: {
@@ -3044,7 +3044,7 @@ var dashboardController = {
       const { departmentId, timeframe = "week", startDate, endDate } = req.query;
       let minThreshold = 75;
       let academicYear = "2026-2027";
-      let semester = "Odd Semester";
+      let semester = "Even Semester";
       try {
         const settingsRes = await pool2.query("SELECT value FROM settings WHERE key = 'system_settings'");
         if (settingsRes.rows.length > 0) {
@@ -3055,7 +3055,7 @@ var dashboardController = {
           if (parsed?.academicYears && parsed.academicYears.length > 0) {
             const currentAy = parsed.academicYears.find((ay) => ay.isCurrent) || parsed.academicYears[0];
             academicYear = currentAy.yearLabel || academicYear;
-            semester = currentAy.term || semester;
+            semester = currentAy.term || "Even Semester";
           }
         }
       } catch (err) {
@@ -3295,7 +3295,7 @@ var dashboardController = {
           timestamp: timeLabel
         };
       });
-      const shortageStudents = students.filter((s) => Number(s.attendance_percentage || 0) < minThreshold).sort((a, b) => Number(a.attendance_percentage || 0) - Number(b.attendance_percentage || 0)).map((s) => {
+      const shortageStudents = students.filter((s) => Number(s.total_classes || 0) > 0 && Number(s.attendance_percentage || 0) < minThreshold).sort((a, b) => Number(a.attendance_percentage || 0) - Number(b.attendance_percentage || 0)).map((s) => {
         const attPct = Number(Number(s.attendance_percentage || 0).toFixed(1));
         const shortage = Math.max(0, Number((minThreshold - attPct).toFixed(1)));
         return {

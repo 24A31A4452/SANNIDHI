@@ -73,7 +73,7 @@ export const LoginPage: React.FC = () => {
           SANNIDHI – Smart Attendance System
         </h2>
         <p className="mt-1 text-center text-xs tracking-wider uppercase font-semibold text-blue-300">
-          SANNIDHI  Enterprise ERP • Pragati Engineering College
+          SANNIDHI Smart Campus Attendance • Pragati Engineering College
         </p>
       </div>
 
@@ -190,7 +190,7 @@ export const LoginPage: React.FC = () => {
 
         {/* Security Notice */}
         <p className="text-center text-xs text-slate-400 mt-6">
-          Official College Attendance ERP • All access is logged and audited.
+          Official College Attendance System • All access is logged and audited.
         </p>
       </div>
 

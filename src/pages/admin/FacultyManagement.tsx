@@ -19,9 +19,11 @@ import {
 import { Faculty, FacultyFilter, FacultyAssignedClass } from '../../types/faculty';
 import { Department } from '../../types/department';
 import { Subject } from '../../types/subject';
+import { ClassSection } from '../../types/class';
 import { facultyApi } from '../../services/api/facultyApi';
 import { departmentApi } from '../../services/api/departmentApi';
 import { subjectApi } from '../../services/api/subjectApi';
+import { classApi } from '../../services/api/classApi';
 import { facultySchema, FacultyFormData } from '../../schemas';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
@@ -32,6 +34,7 @@ export const FacultyManagement: React.FC = () => {
   const [facultyList, setFacultyList] = useState<Faculty[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [classList, setClassList] = useState<ClassSection[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
   // Filters
@@ -78,14 +81,16 @@ export const FacultyManagement: React.FC = () => {
         departmentId: selectedDept !== 'all' ? selectedDept : undefined,
         status: selectedStatus !== 'all' ? (selectedStatus as any) : undefined,
       };
-      const [facData, deptData, subData] = await Promise.all([
+      const [facData, deptData, subData, clsData] = await Promise.all([
         facultyApi.getAll(filter),
         departmentApi.getAll(),
         subjectApi.getAll(),
+        classApi.getAll(),
       ]);
       setFacultyList(facData);
       setDepartments(deptData);
       setSubjects(subData);
+      setClassList(clsData);
     } catch (err) {
       console.error(err);
     } finally {
@@ -169,17 +174,17 @@ export const FacultyManagement: React.FC = () => {
 
   const handleAddAssignment = () => {
     if (!assigningFaculty) return;
-    const dept = departments.find((d) => d.id === assigningFaculty.departmentId) || departments[0];
-    const sub = subjects.find((s) => s.departmentId === assigningFaculty.departmentId) || subjects[0];
+    const availableClass = classList.find((c) => c.departmentId === assigningFaculty.departmentId) || classList[0];
+    const availableSub = subjects.find((s) => s.departmentId === assigningFaculty.departmentId) || subjects[0];
 
     const newAssignment: FacultyAssignedClass = {
-      departmentId: dept.id,
-      departmentName: dept.name,
-      year: 3,
-      section: 'A',
-      subjectId: sub?.id || 'sub-1',
-      subjectName: sub?.subjectName || 'Sample Subject',
-      subjectCode: sub?.subjectCode || 'SUB101',
+      departmentId: availableClass?.departmentId || assigningFaculty.departmentId,
+      departmentName: availableClass?.departmentName || assigningFaculty.departmentName,
+      year: availableClass?.year || 3,
+      section: availableClass?.section || 'A',
+      subjectId: availableSub?.id || 'sub-1',
+      subjectName: availableSub?.subjectName || 'Subject Course',
+      subjectCode: availableSub?.subjectCode || 'SUB101',
     };
     setAssignedClassesDraft([...assignedClassesDraft, newAssignment]);
   };
@@ -542,10 +547,45 @@ export const FacultyManagement: React.FC = () => {
             {assignedClassesDraft.map((assign, idx) => (
               <div
                 key={idx}
-                className="p-3 bg-slate-50 border border-slate-200 rounded-lg grid grid-cols-1 md:grid-cols-4 gap-2 items-center"
+                className="p-3 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-1 md:grid-cols-12 gap-3 items-center"
               >
-                <div>
-                  <label className="block text-[10px] uppercase font-semibold text-slate-400">Subject</label>
+                {/* 1. Real-Time Class & Section Selector */}
+                <div className="md:col-span-5">
+                  <label className="block text-[10px] uppercase font-bold text-slate-500 mb-1">
+                    Class & Section (Live Roster)
+                  </label>
+                  <select
+                    value={`${assign.year}-${assign.section}-${assign.departmentId}`}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const foundCls = classList.find((c) => `${c.year}-${c.section}-${c.departmentId}` === val);
+                      if (foundCls) {
+                        const copy = [...assignedClassesDraft];
+                        copy[idx] = {
+                          ...copy[idx],
+                          year: foundCls.year,
+                          section: foundCls.section,
+                          departmentId: foundCls.departmentId,
+                          departmentName: foundCls.departmentName,
+                        };
+                        setAssignedClassesDraft(copy);
+                      }
+                    }}
+                    className="w-full text-xs font-semibold border border-slate-300 rounded-lg p-2 bg-white focus:ring-1 focus:ring-blue-600"
+                  >
+                    {classList.map((cls) => (
+                      <option key={cls.id} value={`${cls.year}-${cls.section}-${cls.departmentId}`}>
+                        Yr {cls.year} - Sec {cls.section} • {cls.departmentName.replace(/Department of /i, '').replace(/ & Engineering/i, '')} ({cls.studentCount || 0} Students)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 2. Real-Time Subject Selector */}
+                <div className="md:col-span-5">
+                  <label className="block text-[10px] uppercase font-bold text-slate-500 mb-1">
+                    Subject Course (Curriculum)
+                  </label>
                   <select
                     value={assign.subjectId}
                     onChange={(e) => {
@@ -559,52 +599,22 @@ export const FacultyManagement: React.FC = () => {
                       };
                       setAssignedClassesDraft(copy);
                     }}
-                    className="w-full text-xs border rounded p-1 bg-white"
+                    className="w-full text-xs font-semibold border border-slate-300 rounded-lg p-2 bg-white focus:ring-1 focus:ring-blue-600"
                   >
                     {subjects.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.subjectCode} - {s.subjectName}
+                        {s.subjectCode} - {s.subjectName} ({s.departmentName || s.departmentId})
                       </option>
                     ))}
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-[10px] uppercase font-semibold text-slate-400">Year</label>
-                  <select
-                    value={assign.year}
-                    onChange={(e) => {
-                      const copy = [...assignedClassesDraft];
-                      copy[idx].year = Number(e.target.value);
-                      setAssignedClassesDraft(copy);
-                    }}
-                    className="w-full text-xs border rounded p-1 bg-white"
-                  >
-                    <option value={1}>Year 1</option>
-                    <option value={2}>Year 2</option>
-                    <option value={3}>Year 3</option>
-                    <option value={4}>Year 4</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] uppercase font-semibold text-slate-400">Section</label>
-                  <input
-                    type="text"
-                    value={assign.section}
-                    onChange={(e) => {
-                      const copy = [...assignedClassesDraft];
-                      copy[idx].section = e.target.value.toUpperCase();
-                      setAssignedClassesDraft(copy);
-                    }}
-                    className="w-full text-xs border rounded p-1 uppercase"
-                  />
-                </div>
-
-                <div className="flex justify-end pt-3">
+                {/* 3. Action */}
+                <div className="md:col-span-2 flex justify-end items-center pt-3 md:pt-0">
                   <button
+                    type="button"
                     onClick={() => handleRemoveAssignment(idx)}
-                    className="text-xs text-rose-600 hover:text-rose-800 font-semibold p-1"
+                    className="text-xs text-rose-600 hover:text-rose-800 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg font-semibold transition"
                   >
                     Remove
                   </button>

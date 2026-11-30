@@ -108,12 +108,18 @@ export const StudentProfilePage: React.FC = () => {
                 <span className="text-slate-400 block text-[10px] uppercase font-bold">Compliance Status</span>
                 <span
                   className={`inline-block font-bold text-xs px-2.5 py-1 rounded-full mt-1 border ${
-                    (student.attendancePercentage ?? 0) >= 75
+                    (student.totalClasses ?? 0) === 0
+                      ? 'bg-slate-100 text-slate-600 border-slate-200'
+                      : (student.attendancePercentage ?? 0) >= 75
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                       : 'bg-rose-50 text-rose-700 border-rose-200'
                   }`}
                 >
-                  {(student.attendancePercentage ?? 0) >= 75 ? 'Eligible' : 'Shortage'}
+                  {(student.totalClasses ?? 0) === 0
+                    ? 'Not Started'
+                    : (student.attendancePercentage ?? 0) >= 75
+                    ? 'Eligible'
+                    : 'Shortage'}
                 </span>
               </div>
             </div>

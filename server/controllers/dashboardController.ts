@@ -10,7 +10,7 @@ export const dashboardController = {
       // 1. Fetch system settings for configurable attendance threshold
       let minThreshold = 75.0;
       let academicYear = '2026-2027';
-      let semester = 'Odd Semester';
+      let semester = 'Even Semester';
       try {
         const settingsRes = await pool.query("SELECT value FROM settings WHERE key = 'system_settings'");
         if (settingsRes.rows.length > 0) {
@@ -21,7 +21,7 @@ export const dashboardController = {
           if (parsed?.academicYears && parsed.academicYears.length > 0) {
             const currentAy = parsed.academicYears.find((ay: any) => ay.isCurrent) || parsed.academicYears[0];
             academicYear = currentAy.yearLabel || academicYear;
-            semester = currentAy.term || semester;
+            semester = currentAy.term || 'Even Semester';
           }
         }
       } catch (err) {
@@ -313,9 +313,9 @@ export const dashboardController = {
       });
 
       // 8. Students Requiring Attention ("Attendance Alerts" - Requirement 9)
-      // Only include students whose attendance is below minThreshold (75%)
+      // Only include students whose attendance is below minThreshold (75%) and have at least 1 conducted period
       const shortageStudents = students
-        .filter((s: any) => Number(s.attendance_percentage || 0) < minThreshold)
+        .filter((s: any) => Number(s.total_classes || 0) > 0 && Number(s.attendance_percentage || 0) < minThreshold)
         .sort((a: any, b: any) => Number(a.attendance_percentage || 0) - Number(b.attendance_percentage || 0))
         .map((s: any) => {
           const attPct = Number(Number(s.attendance_percentage || 0).toFixed(1));

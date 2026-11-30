@@ -35,9 +35,9 @@ const DEFAULT_SETTINGS: SystemSettings = {
       id: 'ay-26-27',
       yearLabel: '2026-2027',
       isCurrent: true,
-      term: 'Odd Semester',
-      startDate: '2026-08-01',
-      endDate: '2026-12-20',
+      term: 'Even Semester',
+      startDate: '2026-12-21',
+      endDate: '2027-05-15',
     },
   ],
   attendanceRules: {
