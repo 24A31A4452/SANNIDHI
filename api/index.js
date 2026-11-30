@@ -2424,30 +2424,89 @@ var reportController = {
             department: r.department_name,
             academicYear: r.academic_year,
             year: r.year,
-            section: r.section
+            section: r.section,
+            isFullDayOnly: true,
+            studentMap: {}
           };
         }
         dayMap[dStr].totalPeriods += 1;
         dayMap[dStr].presentStudents += Number(r.present_count || 0);
         dayMap[dStr].absentStudents += Number(r.absent_count || 0);
+        if (Number(r.period) !== 0) {
+          dayMap[dStr].isFullDayOnly = false;
+        }
+        let entries = [];
+        try {
+          entries = typeof r.entries === "string" ? JSON.parse(r.entries) : r.entries || [];
+        } catch {
+          entries = [];
+        }
+        entries.forEach((e) => {
+          const roll = e.rollNumber || e.roll_number || e.studentId;
+          if (!dayMap[dStr].studentMap[roll]) {
+            dayMap[dStr].studentMap[roll] = {
+              studentId: e.studentId || e.id,
+              rollNumber: roll,
+              studentName: e.studentName || e.name || e.full_name,
+              presentPeriods: 0,
+              totalPeriods: 0,
+              isFullDay: Number(r.period) === 0,
+              remarks: []
+            };
+          }
+          if (Number(r.period) === 0) {
+            dayMap[dStr].studentMap[roll].isFullDay = true;
+          }
+          dayMap[dStr].studentMap[roll].totalPeriods += 1;
+          if (e.status === "present") {
+            dayMap[dStr].studentMap[roll].presentPeriods += 1;
+          }
+          if (e.remarks) {
+            dayMap[dStr].studentMap[roll].remarks.push(e.remarks);
+          }
+        });
       });
       const dayWise = Object.values(dayMap).map((d) => {
-        const avgPresent = Math.round(d.presentStudents / d.totalPeriods);
-        const avgAbsent = Math.round(d.absentStudents / d.totalPeriods);
-        const totalHeld = d.presentStudents + d.absentStudents;
-        const rate = totalHeld > 0 ? Number((d.presentStudents / totalHeld * 100).toFixed(1)) : 0;
+        const dayEntries = Object.values(d.studentMap).map((std) => {
+          let status = "absent";
+          let statusLabel = "";
+          if (std.isFullDay) {
+            status = std.presentPeriods > 0 ? "present" : "absent";
+            statusLabel = status === "present" ? "Full Day Present" : "Full Day Absent";
+          } else {
+            status = std.presentPeriods > 0 ? "present" : "absent";
+            statusLabel = std.presentPeriods === std.totalPeriods ? `Present (${std.presentPeriods}/${std.totalPeriods} P)` : std.presentPeriods === 0 ? `Absent (0/${std.totalPeriods} P)` : `Partial (${std.presentPeriods}/${std.totalPeriods} P)`;
+          }
+          return {
+            studentId: std.studentId,
+            rollNumber: std.rollNumber,
+            studentName: std.studentName,
+            status,
+            presentPeriods: std.presentPeriods,
+            totalPeriods: std.totalPeriods,
+            isFullDay: std.isFullDay,
+            statusLabel,
+            remarks: std.remarks.join(", ") || (status === "present" ? "Marked Present" : "Marked Absent")
+          };
+        }).sort((a, b) => a.rollNumber.localeCompare(b.rollNumber));
+        const presentCount = dayEntries.length > 0 ? dayEntries.filter((e) => e.status === "present").length : Math.round(d.presentStudents / Math.max(1, d.totalPeriods));
+        const absentCount = dayEntries.length > 0 ? dayEntries.filter((e) => e.status === "absent").length : Math.round(d.absentStudents / Math.max(1, d.totalPeriods));
+        const totalCount = dayEntries.length > 0 ? dayEntries.length : d.totalStudents;
+        const rate = totalCount > 0 ? Number((presentCount / totalCount * 100).toFixed(1)) : 0;
         return {
           date: d.date,
           day: d.day,
-          totalStudents: d.totalStudents,
-          presentStudents: avgPresent,
-          absentStudents: avgAbsent,
+          totalStudents: totalCount,
+          presentStudents: presentCount,
+          absentStudents: absentCount,
           totalPeriods: d.totalPeriods,
+          isFullDayOnly: d.isFullDayOnly,
           attendancePct: rate,
           department: d.department,
           academicYear: d.academicYear,
           year: d.year,
-          section: d.section
+          section: d.section,
+          entries: dayEntries
         };
       }).sort((a, b) => b.date.localeCompare(a.date));
       const periodWise = records.map((r) => {

@@ -31,6 +31,18 @@ export interface AnalyticsSummary {
   minThreshold?: number;
 }
 
+export interface DayStudentEntry {
+  studentId: string;
+  rollNumber: string;
+  studentName: string;
+  status: 'present' | 'absent';
+  presentPeriods?: number;
+  totalPeriods?: number;
+  isFullDay?: boolean;
+  statusLabel?: string;
+  remarks?: string;
+}
+
 export interface DayWiseRow {
   date: string;
   day: string;
@@ -38,11 +50,13 @@ export interface DayWiseRow {
   presentStudents: number;
   absentStudents: number;
   totalPeriods: number;
+  isFullDayOnly?: boolean;
   attendancePct: number;
   department: string;
   academicYear: string;
   year: number;
   section: string;
+  entries?: DayStudentEntry[];
 }
 
 export interface PeriodStudentEntry {

@@ -36,14 +36,17 @@ import {
 import {
   AnalyticsResponse,
   DayWiseRow,
+  DayStudentEntry,
   PeriodWiseRow,
   StudentWiseRow,
   PeriodStudentEntry,
   StudentAttendanceHistoryEntry,
 } from '../../types/report';
 import { Department } from '../../types/department';
+import { Subject } from '../../types/subject';
 import { reportApi } from '../../services/api/reportApi';
 import { departmentApi } from '../../services/api/departmentApi';
+import { subjectApi } from '../../services/api/subjectApi';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
@@ -66,8 +69,9 @@ export const ReportsAndAnalytics: React.FC = () => {
   const [subjectId, setSubjectId] = useState<string>('all');
   const [search, setSearch] = useState<string>('');
 
-  // Dropdown Master Data
+  // Dropdown Master Data (Real-time from PostgreSQL)
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
   // Analytics Response Data
@@ -87,6 +91,10 @@ export const ReportsAndAnalytics: React.FC = () => {
   });
 
   // Modal inspection states
+  const [selectedDayRecord, setSelectedDayRecord] = useState<DayWiseRow | null>(null);
+  const [dayModalSearch, setDayModalSearch] = useState<string>('');
+  const [dayModalFilter, setDayModalFilter] = useState<'all' | 'present' | 'absent'>('all');
+
   const [selectedPeriodRecord, setSelectedPeriodRecord] = useState<PeriodWiseRow | null>(null);
   const [periodModalSearch, setPeriodModalSearch] = useState<string>('');
   const [selectedStudentReport, setSelectedStudentReport] = useState<StudentWiseRow | null>(null);
@@ -96,10 +104,20 @@ export const ReportsAndAnalytics: React.FC = () => {
   const [lastSyncTime, setLastSyncTime] = useState<Date>(new Date());
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
-  // Load Departments for dropdowns
+  // Load Departments & Real-Time Subjects for dropdowns
+  const fetchLiveSubjects = React.useCallback(async () => {
+    try {
+      const data = await subjectApi.getAll(departmentId !== 'all' ? departmentId : undefined);
+      setSubjects(data);
+    } catch (err) {
+      console.warn('Failed to load real-time subjects:', err);
+    }
+  }, [departmentId]);
+
   useEffect(() => {
     departmentApi.getAll().then(setDepartments).catch(() => {});
-  }, []);
+    fetchLiveSubjects();
+  }, [fetchLiveSubjects]);
 
   // Fetch Analytics matching all active filters with Live Sync support
   const fetchAnalytics = async (isBackgroundSync = false) => {
@@ -157,6 +175,22 @@ export const ReportsAndAnalytics: React.FC = () => {
     setSubjectId('all');
     setSearch('');
   };
+
+  // Filtered day student list in Day Roll Sheet modal
+  const filteredDayModalEntries = useMemo(() => {
+    if (!selectedDayRecord?.entries) return [];
+    let list = selectedDayRecord.entries;
+    if (dayModalFilter === 'present') {
+      list = list.filter((e) => e.status === 'present');
+    } else if (dayModalFilter === 'absent') {
+      list = list.filter((e) => e.status === 'absent');
+    }
+    if (!dayModalSearch.trim()) return list;
+    const q = dayModalSearch.toLowerCase();
+    return list.filter(
+      (e) => e.studentName.toLowerCase().includes(q) || e.rollNumber.toLowerCase().includes(q)
+    );
+  }, [selectedDayRecord, dayModalFilter, dayModalSearch]);
 
   // Filtered period student list in modal
   const filteredModalEntries = useMemo(() => {
@@ -684,19 +718,22 @@ export const ReportsAndAnalytics: React.FC = () => {
             </select>
           </div>
 
-          {/* 6. Subject */}
+          {/* 6. Real-Time Subject Filter */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Subject</label>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+              Subject {subjects.length > 0 ? `(${subjects.length})` : ''}
+            </label>
             <select
               value={subjectId}
               onChange={(e) => setSubjectId(e.target.value)}
-              className="w-full text-xs font-medium border border-slate-200 rounded-xl px-2.5 py-2 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full text-xs font-semibold border border-slate-200 rounded-xl px-2.5 py-2 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              <option value="all">All Subjects</option>
-              <option value="DS301">DS301 (Data Analytics)</option>
-              <option value="DS302">DS302 (Machine Learning)</option>
-              <option value="DS303">DS303 (Big Data)</option>
-              <option value="DS304">DS304 (Neural Networks)</option>
+              <option value="all">All Subjects ({subjects.length})</option>
+              {subjects.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {sub.subjectCode} - {sub.subjectName} ({sub.departmentName || sub.departmentId})
+                </option>
+              ))}
             </select>
           </div>
 
@@ -1029,24 +1066,43 @@ export const ReportsAndAnalytics: React.FC = () => {
                     <th className="py-3 px-4">Total Students</th>
                     <th className="py-3 px-4 text-emerald-700">Present Students</th>
                     <th className="py-3 px-4 text-rose-700">Absent Students</th>
-                    <th className="py-3 px-4">Periods Conducted</th>
-                    <th className="py-3 px-4 text-right">Daily Attendance %</th>
+                    <th className="py-3 px-4">Session Type</th>
+                    <th className="py-3 px-4">Daily Attendance %</th>
+                    <th className="py-3 px-4 text-right">Student Roll Sheet</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {analytics.dayWise.map((d) => (
-                    <tr key={d.date} className="hover:bg-blue-50/40 transition">
-                      <td className="py-3 px-4 font-bold text-slate-900">{d.date}</td>
-                      <td className="py-3 px-4 font-medium text-slate-600">{d.day}</td>
+                    <tr
+                      key={d.date}
+                      onClick={() => {
+                        setSelectedDayRecord(d);
+                        setDayModalSearch('');
+                        setDayModalFilter('all');
+                      }}
+                      className="hover:bg-blue-50/50 transition cursor-pointer group"
+                    >
+                      <td className="py-3 px-4 font-bold text-blue-700 font-mono">{d.date}</td>
+                      <td className="py-3 px-4 font-semibold text-slate-700">{d.day}</td>
                       <td className="py-3 px-4 text-slate-700 font-semibold">{d.totalStudents}</td>
-                      <td className="py-3 px-4 font-bold text-emerald-600">{d.presentStudents}</td>
-                      <td className="py-3 px-4 font-bold text-rose-600">{d.absentStudents}</td>
-                      <td className="py-3 px-4 text-slate-700">
-                        <span className="px-2 py-0.5 rounded-full bg-slate-100 font-bold text-[11px]">
-                          {d.totalPeriods} {d.totalPeriods === 1 ? 'Period' : 'Periods'}
-                        </span>
+                      <td className="py-3 px-4 font-bold text-emerald-600">
+                        {d.presentStudents} Present
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 font-bold text-rose-600">
+                        {d.absentStudents} Absent
+                      </td>
+                      <td className="py-3 px-4 text-slate-700">
+                        {d.isFullDayOnly || (d.entries && d.entries.some((e) => e.isFullDay)) ? (
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px] inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Full Day Session
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 font-bold text-[11px] text-slate-700">
+                            {d.totalPeriods} {d.totalPeriods === 1 ? 'Period' : 'Periods'}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
                         <span
                           className={`font-extrabold text-xs px-2.5 py-1 rounded-full ${
                             d.attendancePct >= 90
@@ -1059,11 +1115,25 @@ export const ReportsAndAnalytics: React.FC = () => {
                           {d.attendancePct}%
                         </span>
                       </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedDayRecord(d);
+                            setDayModalSearch('');
+                            setDayModalFilter('all');
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 group-hover:bg-blue-600 group-hover:text-white font-bold text-xs transition shadow-sm"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> View Students
+                        </button>
+                      </td>
                     </tr>
                   ))}
                   {analytics.dayWise.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-400 font-medium">
+                      <td colSpan={8} className="py-8 text-center text-slate-400 font-medium">
                         No day-wise records found for the selected filter criteria.
                       </td>
                     </tr>
@@ -1315,6 +1385,151 @@ export const ReportsAndAnalytics: React.FC = () => {
             </div>
           </Card>
         </div>
+      )}
+
+      {/* ---------------- MODAL 0: DAY-WISE ATTENDANCE ROLL SHEET ---------------- */}
+      {selectedDayRecord && (
+        <Modal
+          isOpen={!!selectedDayRecord}
+          onClose={() => setSelectedDayRecord(null)}
+          title={`Day Attendance Details: ${selectedDayRecord.date} (${selectedDayRecord.day})`}
+        >
+          <div className="space-y-4">
+            {/* Day Summary KPI Banner */}
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <div>
+                <span className="text-slate-500 block">Date & Class:</span>
+                <strong className="text-slate-900 font-bold">
+                  {selectedDayRecord.date} ({selectedDayRecord.day})
+                </strong>
+                <span className="block text-[11px] text-slate-500">{selectedDayRecord.department}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Turnout:</span>
+                <strong className="text-blue-700 font-extrabold text-sm">{selectedDayRecord.attendancePct}%</strong>
+                <span className="block text-[11px] text-slate-500">
+                  {selectedDayRecord.isFullDayOnly ? '✓ Full Day Attendance' : `${selectedDayRecord.totalPeriods} Sessions`}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Present Count:</span>
+                <span className="text-emerald-700 font-extrabold text-sm flex items-center gap-1">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 inline" />
+                  {selectedDayRecord.presentStudents} Present
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Absent Count:</span>
+                <span className="text-rose-700 font-extrabold text-sm flex items-center gap-1">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 inline" />
+                  {selectedDayRecord.absentStudents} Absent
+                </span>
+              </div>
+            </div>
+
+            {/* Filter Tabs & Search Box */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold text-slate-600">
+                <button
+                  type="button"
+                  onClick={() => setDayModalFilter('all')}
+                  className={`px-3 py-1 rounded-lg transition ${
+                    dayModalFilter === 'all'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  All Students ({(selectedDayRecord.entries || []).length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDayModalFilter('present')}
+                  className={`px-3 py-1 rounded-lg transition flex items-center gap-1 ${
+                    dayModalFilter === 'present'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-emerald-700'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Present Only ({selectedDayRecord.presentStudents})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDayModalFilter('absent')}
+                  className={`px-3 py-1 rounded-lg transition flex items-center gap-1 ${
+                    dayModalFilter === 'absent'
+                      ? 'bg-rose-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-rose-700'
+                  }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  Absent Only ({selectedDayRecord.absentStudents})
+                </button>
+              </div>
+
+              <div className="relative flex-1 sm:max-w-xs">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  placeholder="Filter student name or roll..."
+                  value={dayModalSearch}
+                  onChange={(e) => setDayModalSearch(e.target.value)}
+                  className="w-full text-xs border border-slate-200 rounded-xl pl-8 pr-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                />
+              </div>
+            </div>
+
+            {/* Students Table */}
+            <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-100 sticky top-0 text-slate-700 font-bold uppercase text-[10px]">
+                  <tr>
+                    <th className="py-2.5 px-3">Roll Number</th>
+                    <th className="py-2.5 px-3">Student Name</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3">Details / Remarks</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredDayModalEntries.map((entry) => (
+                    <tr key={entry.rollNumber} className="hover:bg-slate-50">
+                      <td className="py-2 px-3 font-mono font-bold text-blue-700">{entry.rollNumber}</td>
+                      <td className="py-2 px-3 font-semibold text-slate-900">{entry.studentName}</td>
+                      <td className="py-2 px-3">
+                        <span
+                          className={`font-bold text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 ${
+                            entry.status === 'present'
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                              : 'bg-rose-100 text-rose-800 border border-rose-200'
+                          }`}
+                        >
+                          {entry.status === 'present' ? <CheckCircle2 className="w-3 h-3 text-emerald-600" /> : <AlertTriangle className="w-3 h-3 text-rose-600" />}
+                          {entry.statusLabel || (entry.status === 'present' ? 'Present' : 'Absent')}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-slate-500 text-[11px]">{entry.remarks || '—'}</td>
+                    </tr>
+                  ))}
+                  {filteredDayModalEntries.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-6 text-center text-slate-400">
+                        {dayModalFilter === 'absent' && selectedDayRecord.absentStudents === 0
+                          ? '🎉 100% Attendance Recorded! No students were absent on this day.'
+                          : 'No students found matching your search.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <Button variant="secondary" size="sm" onClick={() => setSelectedDayRecord(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {/* ---------------- MODAL 1: DETAILED PERIOD STUDENT LIST (Requirement 3) ---------------- */}
