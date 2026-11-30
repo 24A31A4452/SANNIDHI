@@ -47,6 +47,7 @@ export const AttendanceMarking: React.FC = () => {
     new Date().toISOString().split('T')[0]
   );
   const [selectedPeriod, setSelectedPeriod] = useState<number>(1);
+  const isFullDay = selectedPeriod === 0;
   const [academicYear, setAcademicYear] = useState<string>('2024-2025');
 
   // Attendance state for students: map studentId -> 'present' | 'absent'
@@ -101,7 +102,7 @@ export const AttendanceMarking: React.FC = () => {
 
   // 3. Load Students & Check for Existing Record when filters change
   useEffect(() => {
-    if (!selectedDeptId || !selectedSubjectId) return;
+    if (!selectedDeptId || (!isFullDay && !selectedSubjectId)) return;
 
     const fetchClassStudentsAndRecord = async () => {
       setLoading(true);
@@ -120,7 +121,7 @@ export const AttendanceMarking: React.FC = () => {
           departmentId: selectedDeptId,
           year: selectedYear,
           section: selectedSection,
-          subjectId: selectedSubjectId,
+          subjectId: isFullDay ? 'sub-fullday' : selectedSubjectId,
           date: selectedDate,
           period: selectedPeriod,
         });
@@ -178,7 +179,7 @@ export const AttendanceMarking: React.FC = () => {
 
   // Save handler
   const handleSaveAttendance = async () => {
-    if (!selectedDeptId || !selectedSubjectId || students.length === 0) return;
+    if (!selectedDeptId || (!isFullDay && !selectedSubjectId) || students.length === 0) return;
 
     setIsSaving(true);
     try {
@@ -192,7 +193,7 @@ export const AttendanceMarking: React.FC = () => {
         academicYear,
         year: selectedYear,
         section: selectedSection,
-        subjectId: selectedSubjectId,
+        subjectId: isFullDay ? 'sub-fullday' : selectedSubjectId,
         date: selectedDate,
         period: selectedPeriod,
         records,
@@ -245,7 +246,7 @@ export const AttendanceMarking: React.FC = () => {
 
       {/* Filter / Session Selector Panel */}
       <Card padding="md" className="border-t-4 border-t-blue-700 bg-white shadow-soft">
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 ${isFullDay ? 'lg:grid-cols-5' : 'lg:grid-cols-7'} gap-3`}>
           {/* Department */}
           <div className="lg:col-span-2">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
@@ -264,23 +265,25 @@ export const AttendanceMarking: React.FC = () => {
             </select>
           </div>
 
-          {/* Subject */}
-          <div className="lg:col-span-2">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-              Course / Subject *
-            </label>
-            <select
-              value={selectedSubjectId}
-              onChange={(e) => setSelectedSubjectId(e.target.value)}
-              className="w-full text-xs rounded-lg border border-slate-300 px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-blue-600 font-medium"
-            >
-              {subjects.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.subjectCode} - {s.subjectName}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Course / Subject (Hidden in Full Day Attendance mode) */}
+          {!isFullDay && (
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                Course / Subject *
+              </label>
+              <select
+                value={selectedSubjectId}
+                onChange={(e) => setSelectedSubjectId(e.target.value)}
+                className="w-full text-xs rounded-lg border border-slate-300 px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-blue-600 font-medium"
+              >
+                {subjects.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.subjectCode} - {s.subjectName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Year & Section */}
           <div>
@@ -589,7 +592,11 @@ export const AttendanceMarking: React.FC = () => {
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
             <div className="flex justify-between">
               <span className="text-slate-400">Course / Subject:</span>
-              <span className="font-bold text-slate-900">{selectedSubject?.subjectName} ({selectedSubject?.subjectCode})</span>
+              <span className="font-bold text-slate-900">
+                {isFullDay
+                  ? '✓ Full Day Campus Attendance (All Periods)'
+                  : `${selectedSubject?.subjectName || ''} (${selectedSubject?.subjectCode || ''})`}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-400">Class Cohort:</span>
