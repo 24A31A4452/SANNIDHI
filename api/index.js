@@ -287,7 +287,6 @@ async function runMigrations(db) {
       account_status VARCHAR(16) DEFAULT 'active',
       is_class_representative BOOLEAN DEFAULT FALSE,
       authorized_for_cr BOOLEAN DEFAULT FALSE,
-      representative_role VARCHAR(32) DEFAULT 'CR',
       attendance_percentage FLOAT DEFAULT 0.0,
       total_classes INT DEFAULT 0,
       attended_classes INT DEFAULT 0
@@ -354,18 +353,14 @@ async function runMigrations(db) {
     UPDATE faculty SET email = 'priya.sundaram@gmail.com' WHERE faculty_id = 'FAC2021002';
 
     -- Passwords Configuration: Admin = PEC@1234!, Faculty 1st login = DS@PRAG
-    UPDATE users SET password_hash = '${bcrypt.hashSync("PEC@1234!", 10)}', is_first_login = false, must_change_password = false WHERE username = 'admin';
-    UPDATE users SET password_hash = '${bcrypt.hashSync("DS@PRAG", 10)}', is_first_login = false, must_change_password = false WHERE role = 'faculty';
+    UPDATE users SET password_hash = '${bcrypt.hashSync("PEC@1234!", 10)}' WHERE username = 'admin';
+    UPDATE users SET password_hash = '${bcrypt.hashSync("DS@PRAG", 10)}', is_first_login = true, must_change_password = true WHERE role = 'faculty';
 
     -- Synchronize all faculty accounts to users table so any Faculty ID can immediately log in with DS@PRAG
     INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
-    SELECT 'acc-' || LOWER(faculty_id), UPPER(faculty_id), '${bcrypt.hashSync("DS@PRAG", 10)}', 'faculty', full_name, email, true, false, false, department_id
+    SELECT 'acc-' || LOWER(faculty_id), UPPER(faculty_id), '${bcrypt.hashSync("DS@PRAG", 10)}', 'faculty', full_name, email, true, true, true, department_id
     FROM faculty
-    ON CONFLICT (username) DO UPDATE SET password_hash = '${bcrypt.hashSync("DS@PRAG", 10)}', name = EXCLUDED.name, email = EXCLUDED.email, department_id = EXCLUDED.department_id, is_first_login = false, must_change_password = false;
-
-    -- Ensure Student 24A31A4415 is designated as GR (Girls Representative) with full roll call authorization
-    UPDATE students SET is_class_representative = true, authorized_for_cr = true, representative_role = 'GR' WHERE roll_number = '24A31A4415';
-    UPDATE users SET is_first_login = false, must_change_password = false WHERE username = '24A31A4415';
+    ON CONFLICT (username) DO UPDATE SET password_hash = '${bcrypt.hashSync("DS@PRAG", 10)}', name = EXCLUDED.name, email = EXCLUDED.email, department_id = EXCLUDED.department_id;
 
     -- Synchronize department counters to match live faculty & student records
     UPDATE departments SET student_count = 72, faculty_count = 1, total_classes = 1 WHERE code = 'CSE(DS)';
@@ -723,8 +718,8 @@ var authController = {
           const newUserId = `acc-${fac.faculty_id.toLowerCase()}`;
           await pool2.query(
             `INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
-             VALUES ($1, $2, $3, 'faculty', $4, $5, true, false, false, $6)
-             ON CONFLICT (username) DO UPDATE SET name = $4, email = $5, department_id = $6, is_first_login = false, must_change_password = false`,
+             VALUES ($1, $2, $3, 'faculty', $4, $5, true, true, true, $6)
+             ON CONFLICT (username) DO UPDATE SET name = $4, email = $5, department_id = $6`,
             [newUserId, fac.faculty_id.toUpperCase(), defaultHash, fac.full_name, fac.email, fac.department_id]
           );
           userRes = await pool2.query(
@@ -744,8 +739,8 @@ var authController = {
           const newUserId = `acc-${std.roll_number.toLowerCase()}`;
           await pool2.query(
             `INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
-             VALUES ($1, $2, $3, 'student', $4, $5, true, false, false, $6)
-             ON CONFLICT (username) DO UPDATE SET name = $4, email = $5, department_id = $6, is_first_login = false, must_change_password = false`,
+             VALUES ($1, $2, $3, 'student', $4, $5, true, true, true, $6)
+             ON CONFLICT (username) DO UPDATE SET name = $4, email = $5, department_id = $6`,
             [newUserId, std.roll_number.toUpperCase(), defaultHash, std.full_name, std.email, std.department_id]
           );
           userRes = await pool2.query(
@@ -778,16 +773,15 @@ var authController = {
       }
       if (!isPasswordMatch) {
         const lowerClean = cleanPassword.toLowerCase();
-        const userLower = u.username.toLowerCase();
-        if (u.role === "admin" && (cleanPassword === "PEC@1234!" || lowerClean === "pec@1234!" || lowerClean === "admin123" || lowerClean === "admin" || lowerClean === "pragati2026" || lowerClean === userLower)) {
+        if (u.role === "admin" && (cleanPassword === "PEC@1234!" || lowerClean === "pec@1234!" || lowerClean === "admin123" || lowerClean === "admin")) {
           isPasswordMatch = true;
           const upgradedHash = bcrypt2.hashSync("PEC@1234!", 10);
           await pool2.query("UPDATE users SET password_hash = $1 WHERE id = $2", [upgradedHash, u.id]);
-        } else if (u.role === "faculty" && (cleanPassword === "DS@PRAG" || lowerClean === "ds@prag" || lowerClean === "faculty123" || lowerClean === "pragati2026" || lowerClean === "pec@1234!" || lowerClean === userLower)) {
+        } else if (u.role === "faculty" && (cleanPassword === "DS@PRAG" || lowerClean === "ds@prag" || lowerClean === "faculty123" || lowerClean === "pragati2026")) {
           isPasswordMatch = true;
           const upgradedHash = bcrypt2.hashSync("DS@PRAG", 10);
           await pool2.query("UPDATE users SET password_hash = $1 WHERE id = $2", [upgradedHash, u.id]);
-        } else if (u.role === "student" && (cleanPassword === "pragati2026" || lowerClean === "pragati2026" || lowerClean === "student123" || lowerClean === userLower)) {
+        } else if (u.role === "student" && (cleanPassword === "pragati2026" || lowerClean === "pragati2026" || lowerClean === "student123")) {
           isPasswordMatch = true;
           const upgradedHash = bcrypt2.hashSync("pragati2026", 10);
           await pool2.query("UPDATE users SET password_hash = $1 WHERE id = $2", [upgradedHash, u.id]);
@@ -796,11 +790,6 @@ var authController = {
       if (!isPasswordMatch) {
         res.status(401).json({ error: "Invalid password. Please check your password or use your institutional initial password." });
         return;
-      }
-      if (u.is_first_login || u.must_change_password) {
-        await pool2.query("UPDATE users SET is_first_login = false, must_change_password = false WHERE id = $1", [u.id]);
-        u.is_first_login = false;
-        u.must_change_password = false;
       }
       let extraData = {};
       if (u.role === "student") {
@@ -819,9 +808,8 @@ var authController = {
             section: s.section,
             academicYear: s.academic_year,
             phone: s.phone_number,
-            isClassRepresentative: s.is_class_representative || s.roll_number === "24A31A4415",
-            authorizedForCR: s.authorized_for_cr || s.roll_number === "24A31A4415",
-            representativeRole: s.roll_number === "24A31A4415" ? "GR" : s.representative_role || (s.is_class_representative ? "CR" : void 0),
+            isClassRepresentative: s.is_class_representative,
+            authorizedForCR: s.authorized_for_cr,
             attendancePercentage: s.attendance_percentage
           };
         }
@@ -1181,6 +1169,11 @@ var authController = {
           return;
         }
       }
+      const lowerNew = cleanNew.toLowerCase();
+      if (u.role === "faculty" && (lowerNew === "ds@prag" || lowerNew === "faculty123") || u.role === "student" && (lowerNew === "pragati2026" || lowerNew === "student123") || u.role === "admin" && (cleanNew === "PEC@1234!" || lowerNew === "pec@1234!" || lowerNew === "admin123")) {
+        res.status(400).json({ error: "Please choose a new password that is different from your default initial password." });
+        return;
+      }
       const newHash = bcrypt2.hashSync(cleanNew, 10);
       await pool2.query(
         "UPDATE users SET password_hash = $1, is_first_login = false, must_change_password = false WHERE id = $2",
@@ -1319,9 +1312,8 @@ var studentController = {
         section: r.section,
         admissionYear: r.admission_year,
         accountStatus: r.account_status,
-        isClassRepresentative: r.is_class_representative || r.roll_number === "24A31A4415",
-        authorizedForCR: r.authorized_for_cr || r.roll_number === "24A31A4415",
-        representativeRole: r.roll_number === "24A31A4415" ? "GR" : r.representative_role || (r.is_class_representative ? "CR" : void 0),
+        isClassRepresentative: r.is_class_representative,
+        authorizedForCR: r.authorized_for_cr,
         attendancePercentage: r.attendance_percentage,
         totalClasses: r.total_classes,
         attendedClasses: r.attended_classes
@@ -1359,9 +1351,8 @@ var studentController = {
         section: r.section,
         admissionYear: r.admission_year,
         accountStatus: r.account_status,
-        isClassRepresentative: r.is_class_representative || r.roll_number === "24A31A4415",
-        authorizedForCR: r.authorized_for_cr || r.roll_number === "24A31A4415",
-        representativeRole: r.roll_number === "24A31A4415" ? "GR" : r.representative_role || (r.is_class_representative ? "CR" : void 0),
+        isClassRepresentative: r.is_class_representative,
+        authorizedForCR: r.authorized_for_cr,
         attendancePercentage: r.attendance_percentage,
         totalClasses: r.total_classes,
         attendedClasses: r.attended_classes
@@ -1387,9 +1378,9 @@ var studentController = {
           d.fullName,
           rollNumber,
           d.email,
-          d.phoneNumber || "",
-          d.parentName || "",
-          d.parentContactNumber || "",
+          d.phoneNumber,
+          d.parentName,
+          d.parentContactNumber,
           d.departmentId,
           d.departmentName,
           d.academicYear || "2026-2027",
@@ -1596,8 +1587,8 @@ var facultyController = {
       );
       await pool2.query(
         `INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
-         VALUES ($1, $2, $3, 'faculty', $4, $5, true, false, false, $6)
-         ON CONFLICT (username) DO UPDATE SET password_hash = $3, name = $4, email = $5, department_id = $6, is_first_login = false, must_change_password = false`,
+         VALUES ($1, $2, $3, 'faculty', $4, $5, true, true, true, $6)
+         ON CONFLICT (username) DO UPDATE SET password_hash = $3, name = $4, email = $5, department_id = $6`,
         [userId, facultyIdUpper, defaultHash, d.fullName, d.email, d.departmentId]
       );
       await persistDatabaseToDisk();
@@ -1913,9 +1904,6 @@ var classController = {
         classTeacherName: r.class_teacher_name,
         classRepresentativeRollNo: r.class_representative_roll_no,
         classRepresentativeName: r.class_representative_name,
-        girlsRepresentativeRollNo: r.girls_representative_roll_no || (r.id === "cls-cseds-3a" ? "24A31A4415" : void 0),
-        girlsRepresentativeName: r.girls_representative_name || (r.id === "cls-cseds-3a" ? "KOTIPALLI AMMANI" : void 0),
-        grAuthorized: r.gr_authorized !== void 0 ? r.gr_authorized : true,
         studentCount: r.student_count,
         roomNumber: r.room_number,
         crAuthorized: r.cr_authorized
@@ -2254,14 +2242,9 @@ var attendanceController = {
     try {
       const pool2 = getPool();
       const { departmentId, year, section, subjectId, date, period } = req.query;
-      const isFullDay = Number(period) === 0;
-      const result = isFullDay ? await pool2.query(
+      const result = await pool2.query(
         `SELECT * FROM attendance_records 
-             WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND date = $4 AND period = 0`,
-        [departmentId, Number(year), String(section).toUpperCase(), date]
-      ) : await pool2.query(
-        `SELECT * FROM attendance_records 
-             WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND subject_id = $4 AND date = $5 AND period = $6`,
+         WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND subject_id = $4 AND date = $5 AND period = $6`,
         [departmentId, Number(year), String(section).toUpperCase(), subjectId, date, Number(period)]
       );
       if (result.rows.length === 0) {
@@ -2298,17 +2281,11 @@ var attendanceController = {
     try {
       const pool2 = getPool();
       const { departmentId, academicYear, year, section, subjectId, date, period, records, markedBy } = req.body;
-      const isFullDay = Number(period) === 0;
       const deptRes = await pool2.query("SELECT name FROM departments WHERE id = $1", [departmentId]);
+      const subRes = await pool2.query("SELECT subject_name, subject_code FROM subjects WHERE id = $1", [subjectId]);
       const deptName = deptRes.rows[0]?.name || "Department";
-      let subName = "Full Day Attendance";
-      let subCode = "FULL-DAY";
-      const finalSubjectId = isFullDay ? subjectId || "sub-fullday" : subjectId || "sub-general";
-      if (!isFullDay && subjectId) {
-        const subRes = await pool2.query("SELECT subject_name, subject_code FROM subjects WHERE id = $1", [subjectId]);
-        subName = subRes.rows[0]?.subject_name || "Subject";
-        subCode = subRes.rows[0]?.subject_code || "SUB";
-      }
+      const subName = subRes.rows[0]?.subject_name || "Subject";
+      const subCode = subRes.rows[0]?.subject_code || "SUB";
       const entries = [];
       let presentCount = 0;
       let absentCount = 0;
@@ -2328,23 +2305,19 @@ var attendanceController = {
       }
       const total = entries.length;
       const pct = total > 0 ? Number((presentCount / total * 100).toFixed(1)) : 0;
-      const existing = isFullDay ? await pool2.query(
+      const existing = await pool2.query(
         `SELECT id FROM attendance_records 
-             WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND date = $4 AND period = 0`,
-        [departmentId, year, section.toUpperCase(), date]
-      ) : await pool2.query(
-        `SELECT id FROM attendance_records 
-             WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND subject_id = $4 AND date = $5 AND period = $6`,
-        [departmentId, year, section.toUpperCase(), finalSubjectId, date, period]
+         WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND subject_id = $4 AND date = $5 AND period = $6`,
+        [departmentId, year, section.toUpperCase(), subjectId, date, period]
       );
       let recordId = `att-${date}-p${period}-${Date.now()}`;
       if (existing.rows.length > 0) {
         recordId = existing.rows[0].id;
         await pool2.query(
           `UPDATE attendance_records 
-           SET present_count = $1, absent_count = $2, attendance_percentage = $3, entries = $4, marked_by_user_id = $5, marked_by_name = $6, marked_by_role = $7, subject_id = $8, subject_name = $9, subject_code = $10, timestamp = CURRENT_TIMESTAMP
-           WHERE id = $11`,
-          [presentCount, absentCount, pct, JSON.stringify(entries), markedBy.userId, markedBy.name, markedBy.role, finalSubjectId, subName, subCode, recordId]
+           SET present_count = $1, absent_count = $2, attendance_percentage = $3, entries = $4, marked_by_user_id = $5, marked_by_name = $6, marked_by_role = $7, timestamp = CURRENT_TIMESTAMP
+           WHERE id = $8`,
+          [presentCount, absentCount, pct, JSON.stringify(entries), markedBy.userId, markedBy.name, markedBy.role, recordId]
         );
       } else {
         await pool2.query(
@@ -2357,7 +2330,7 @@ var attendanceController = {
             academicYear || "2024-2025",
             year,
             section.toUpperCase(),
-            finalSubjectId,
+            subjectId,
             subName,
             subCode,
             date,

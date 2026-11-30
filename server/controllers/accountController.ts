@@ -47,7 +47,7 @@ export const accountController = {
   updateStatus: async (req: Request, res: Response): Promise<void> => {
     try {
       const pool = getPool();
-      const id = String(req.params.id);
+      const { id } = req.params;
       const { status } = req.body;
       const isActive = status === 'active';
 
@@ -64,7 +64,7 @@ export const accountController = {
   resetPassword: async (req: Request, res: Response): Promise<void> => {
     try {
       const pool = getPool();
-      const id = String(req.params.id);
+      const { id } = req.params;
 
       // Find user role to determine default password
       const userRes = await pool.query(

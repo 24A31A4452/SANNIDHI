@@ -52,9 +52,8 @@ export const studentController = {
         section: r.section,
         admissionYear: r.admission_year,
         accountStatus: r.account_status,
-        isClassRepresentative: r.is_class_representative || r.roll_number === '24A31A4415',
-        authorizedForCR: r.authorized_for_cr || r.roll_number === '24A31A4415',
-        representativeRole: r.roll_number === '24A31A4415' ? 'GR' : (r.representative_role || (r.is_class_representative ? 'CR' : undefined)),
+        isClassRepresentative: r.is_class_representative,
+        authorizedForCR: r.authorized_for_cr,
         attendancePercentage: r.attendance_percentage,
         totalClasses: r.total_classes,
         attendedClasses: r.attended_classes,
@@ -69,7 +68,7 @@ export const studentController = {
   getById: async (req: Request, res: Response): Promise<void> => {
     try {
       const pool = getPool();
-      const id = String(req.params.id);
+      const { id } = req.params;
       const result = await pool.query(
         'SELECT * FROM students WHERE id = $1 OR LOWER(roll_number) = $2',
         [id, id.toLowerCase()]
@@ -94,9 +93,8 @@ export const studentController = {
         section: r.section,
         admissionYear: r.admission_year,
         accountStatus: r.account_status,
-        isClassRepresentative: r.is_class_representative || r.roll_number === '24A31A4415',
-        authorizedForCR: r.authorized_for_cr || r.roll_number === '24A31A4415',
-        representativeRole: r.roll_number === '24A31A4415' ? 'GR' : (r.representative_role || (r.is_class_representative ? 'CR' : undefined)),
+        isClassRepresentative: r.is_class_representative,
+        authorizedForCR: r.authorized_for_cr,
         attendancePercentage: r.attendance_percentage,
         totalClasses: r.total_classes,
         attendedClasses: r.attended_classes,
@@ -125,9 +123,9 @@ export const studentController = {
           d.fullName,
           rollNumber,
           d.email,
-          d.phoneNumber || '',
-          d.parentName || '',
-          d.parentContactNumber || '',
+          d.phoneNumber,
+          d.parentName,
+          d.parentContactNumber,
           d.departmentId,
           d.departmentName,
           d.academicYear || '2026-2027',

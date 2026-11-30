@@ -6,7 +6,7 @@ const SMTP_USER = process.env.SMTP_USER || '';
 const SMTP_PASS = process.env.SMTP_PASS || '';
 const SMTP_FROM = process.env.SMTP_FROM || 'SANNIDHI  Portal <noreply@SANNIDHI .edu>';
 
-let transporter: any = null;
+let transporter: nodemailer.Transporter | null = null;
 
 if (SMTP_USER && SMTP_PASS) {
   transporter = nodemailer.createTransport({

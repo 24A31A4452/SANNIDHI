@@ -264,26 +264,6 @@ export const ClassManagement: React.FC = () => {
                 ) : (
                   <span className="text-slate-400 italic text-[11px]">No CR assigned to this section</span>
                 )}
-
-                {/* Girls Representative (GR) */}
-                {(cls.girlsRepresentativeRollNo || cls.id === 'cls-cseds-3a') && (
-                  <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between">
-                    <div>
-                      <span className="text-[10px] uppercase font-bold text-fuchsia-600 tracking-wider block">
-                        Girls Representative (GR)
-                      </span>
-                      <span className="font-semibold text-slate-800">
-                        {cls.girlsRepresentativeName || 'KOTIPALLI AMMANI'}{' '}
-                        <span className="text-fuchsia-700 font-mono text-[11px] font-bold">
-                          ({cls.girlsRepresentativeRollNo || '24A31A4415'})
-                        </span>
-                      </span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200 flex items-center gap-1">
-                      <ShieldCheck className="w-3 h-3 text-fuchsia-600" /> Authorized
-                    </span>
-                  </div>
-                )}
               </div>
             </div>
           </Card>

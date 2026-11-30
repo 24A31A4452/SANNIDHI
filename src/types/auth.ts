@@ -19,7 +19,6 @@ export interface User {
   facultyId?: string;
   isClassRepresentative?: boolean;
   authorizedForCR?: boolean;
-  representativeRole?: 'CR' | 'GR' | string;
   attendancePercentage?: number;
   year?: number;
   section?: string;

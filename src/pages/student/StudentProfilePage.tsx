@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { User, Mail, GraduationCap, Building2, Shield, Calendar, Award } from 'lucide-react';
+import { User, Mail, Phone, GraduationCap, Building2, Shield, Calendar, Award } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { Student } from '../../types/student';
 import { studentApi } from '../../services/api/studentApi';
@@ -41,11 +41,9 @@ export const StudentProfilePage: React.FC = () => {
             <Badge variant="success" size="sm" dot>
               {student.accountStatus}
             </Badge>
-            {(student.isClassRepresentative || student.rollNumber === '24A31A4415') && (
-              <Badge variant={student.rollNumber === '24A31A4415' || student.representativeRole === 'GR' ? 'secondary' : 'primary'} size="sm">
-                {student.rollNumber === '24A31A4415' || student.representativeRole === 'GR'
-                  ? 'Girls Representative (GR)'
-                  : 'Class Representative (CR)'}
+            {student.isClassRepresentative && (
+              <Badge variant="primary" size="sm">
+                Class Representative (CR)
               </Badge>
             )}
           </div>
@@ -58,6 +56,10 @@ export const StudentProfilePage: React.FC = () => {
             <div className="flex items-center gap-2 text-slate-600">
               <Mail className="w-4 h-4 text-slate-400" />
               <span>{student.email}</span>
+            </div>
+            <div className="flex items-center gap-2 text-slate-600">
+              <Phone className="w-4 h-4 text-slate-400" />
+              <span>{student.phoneNumber}</span>
             </div>
           </div>
         </Card>
@@ -118,6 +120,21 @@ export const StudentProfilePage: React.FC = () => {
                     : (student.attendancePercentage ?? 0) >= 75
                     ? 'Eligible'
                     : 'Shortage'}
+                </span>
+              </div>
+            </div>
+          </Card>
+
+          <Card title="Parent & Guardian Emergency Contact" subtitle="Official contact records on file">
+            <div className="grid grid-cols-2 gap-4 text-xs">
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-slate-400 block text-[10px] uppercase font-bold">Parent / Guardian</span>
+                <span className="font-semibold text-slate-800 text-sm mt-0.5 block">{student.parentName}</span>
+              </div>
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-slate-400 block text-[10px] uppercase font-bold">Emergency Phone</span>
+                <span className="font-semibold text-slate-800 text-sm mt-0.5 block font-mono">
+                  {student.parentContactNumber}
                 </span>
               </div>
             </div>

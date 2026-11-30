@@ -73,18 +73,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileSidebar }) => {
   };
 
   const displayName = user?.name || 'Administrator';
-  const isGR = user?.rollNumber === '24A31A4415' || user?.representativeRole === 'GR';
-  const isCR = (user?.isClassRepresentative || user?.authorizedForCR) && !isGR;
-  const displayRole =
-    role === 'admin'
-      ? 'Administrator'
-      : role === 'faculty'
-        ? 'Faculty Instructor'
-        : isGR
-          ? 'Girls Representative (GR)'
-          : isCR
-            ? 'Class Representative (CR)'
-            : 'Student';
+  const displayRole = role === 'admin' ? 'Administrator' : role === 'faculty' ? 'Faculty Instructor' : 'Student';
   const initials = displayName
     .split(' ')
     .map((n) => n[0])

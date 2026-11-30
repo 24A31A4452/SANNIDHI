@@ -29,7 +29,7 @@ export const attendanceApi = {
 
   saveAttendance: async (
     payload: MarkAttendancePayload,
-    markedBy: { userId: string; name: string; role: 'admin' | 'faculty' | 'cr' | 'gr' | string }
+    markedBy: { userId: string; name: string; role: 'admin' | 'faculty' | 'cr' }
   ): Promise<AttendanceRecord> => {
     const response = await apiClient.post<AttendanceRecord>('/attendance', { ...payload, markedBy });
     apiCache.invalidate('attendance');

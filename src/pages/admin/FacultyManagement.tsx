@@ -282,6 +282,7 @@ export const FacultyManagement: React.FC = () => {
                 <th className="py-3 px-4">Faculty ID</th>
                 <th className="py-3 px-4">Name & Designation</th>
                 <th className="py-3 px-4">Department</th>
+                <th className="py-3 px-4">Contact Info</th>
                 <th className="py-3 px-4">Assigned Classes</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
@@ -290,14 +291,14 @@ export const FacultyManagement: React.FC = () => {
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-10 text-slate-400">
+                  <td colSpan={7} className="text-center py-10 text-slate-400">
                     <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
                     Loading faculty records...
                   </td>
                 </tr>
               ) : facultyList.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-10 text-slate-400">
+                  <td colSpan={7} className="text-center py-10 text-slate-400">
                     No faculty records found.
                   </td>
                 </tr>
@@ -317,6 +318,10 @@ export const FacultyManagement: React.FC = () => {
                     </td>
                     <td className="py-3 px-4 text-slate-600 font-medium">
                       {faculty.departmentName}
+                    </td>
+                    <td className="py-3 px-4 text-slate-600">
+                      <div>{faculty.email}</div>
+                      <div className="text-[10px] text-slate-400">{faculty.phoneNumber}</div>
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-1.5 flex-wrap">

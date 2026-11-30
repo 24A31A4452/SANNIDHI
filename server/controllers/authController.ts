@@ -38,8 +38,8 @@ export const authController = {
 
           await pool.query(
             `INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
-             VALUES ($1, $2, $3, 'faculty', $4, $5, true, false, false, $6)
-             ON CONFLICT (username) DO UPDATE SET name = $4, email = $5, department_id = $6, is_first_login = false, must_change_password = false`,
+             VALUES ($1, $2, $3, 'faculty', $4, $5, true, true, true, $6)
+             ON CONFLICT (username) DO UPDATE SET name = $4, email = $5, department_id = $6`,
             [newUserId, fac.faculty_id.toUpperCase(), defaultHash, fac.full_name, fac.email, fac.department_id]
           );
 
@@ -64,8 +64,8 @@ export const authController = {
 
           await pool.query(
             `INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
-             VALUES ($1, $2, $3, 'student', $4, $5, true, false, false, $6)
-             ON CONFLICT (username) DO UPDATE SET name = $4, email = $5, department_id = $6, is_first_login = false, must_change_password = false`,
+             VALUES ($1, $2, $3, 'student', $4, $5, true, true, true, $6)
+             ON CONFLICT (username) DO UPDATE SET name = $4, email = $5, department_id = $6`,
             [newUserId, std.roll_number.toUpperCase(), defaultHash, std.full_name, std.email, std.department_id]
           );
 
@@ -108,17 +108,15 @@ export const authController = {
       // Institutional fallback credentials (admin = PEC@1234!, faculty = DS@PRAG, student = pragati2026)
       if (!isPasswordMatch) {
         const lowerClean = cleanPassword.toLowerCase();
-        const userLower = u.username.toLowerCase();
-
-        if (u.role === 'admin' && (cleanPassword === 'PEC@1234!' || lowerClean === 'pec@1234!' || lowerClean === 'admin123' || lowerClean === 'admin' || lowerClean === 'pragati2026' || lowerClean === userLower)) {
+        if (u.role === 'admin' && (cleanPassword === 'PEC@1234!' || lowerClean === 'pec@1234!' || lowerClean === 'admin123' || lowerClean === 'admin')) {
           isPasswordMatch = true;
           const upgradedHash = bcrypt.hashSync('PEC@1234!', 10);
           await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [upgradedHash, u.id]);
-        } else if (u.role === 'faculty' && (cleanPassword === 'DS@PRAG' || lowerClean === 'ds@prag' || lowerClean === 'faculty123' || lowerClean === 'pragati2026' || lowerClean === 'pec@1234!' || lowerClean === userLower)) {
+        } else if (u.role === 'faculty' && (cleanPassword === 'DS@PRAG' || lowerClean === 'ds@prag' || lowerClean === 'faculty123' || lowerClean === 'pragati2026')) {
           isPasswordMatch = true;
           const upgradedHash = bcrypt.hashSync('DS@PRAG', 10);
           await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [upgradedHash, u.id]);
-        } else if (u.role === 'student' && (cleanPassword === 'pragati2026' || lowerClean === 'pragati2026' || lowerClean === 'student123' || lowerClean === userLower)) {
+        } else if (u.role === 'student' && (cleanPassword === 'pragati2026' || lowerClean === 'pragati2026' || lowerClean === 'student123')) {
           isPasswordMatch = true;
           const upgradedHash = bcrypt.hashSync('pragati2026', 10);
           await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [upgradedHash, u.id]);
@@ -128,13 +126,6 @@ export const authController = {
       if (!isPasswordMatch) {
         res.status(401).json({ error: 'Invalid password. Please check your password or use your institutional initial password.' });
         return;
-      }
-
-      // Ensure full free access without first-time password change barriers
-      if (u.is_first_login || u.must_change_password) {
-        await pool.query('UPDATE users SET is_first_login = false, must_change_password = false WHERE id = $1', [u.id]);
-        u.is_first_login = false;
-        u.must_change_password = false;
       }
 
       // Gather role-specific profile attributes
@@ -155,9 +146,8 @@ export const authController = {
             section: s.section,
             academicYear: s.academic_year,
             phone: s.phone_number,
-            isClassRepresentative: s.is_class_representative || s.roll_number === '24A31A4415',
-            authorizedForCR: s.authorized_for_cr || s.roll_number === '24A31A4415',
-            representativeRole: s.roll_number === '24A31A4415' ? 'GR' : (s.representative_role || (s.is_class_representative ? 'CR' : undefined)),
+            isClassRepresentative: s.is_class_representative,
+            authorizedForCR: s.authorized_for_cr,
             attendancePercentage: s.attendance_percentage,
           };
         }
@@ -594,6 +584,17 @@ export const authController = {
           res.status(400).json({ error: 'Current initial password is incorrect.' });
           return;
         }
+      }
+
+      // Disallow re-using the initial default password
+      const lowerNew = cleanNew.toLowerCase();
+      if (
+        (u.role === 'faculty' && (lowerNew === 'ds@prag' || lowerNew === 'faculty123')) ||
+        (u.role === 'student' && (lowerNew === 'pragati2026' || lowerNew === 'student123')) ||
+        (u.role === 'admin' && (cleanNew === 'PEC@1234!' || lowerNew === 'pec@1234!' || lowerNew === 'admin123'))
+      ) {
+        res.status(400).json({ error: 'Please choose a new password that is different from your default initial password.' });
+        return;
       }
 
       const newHash = bcrypt.hashSync(cleanNew, 10);

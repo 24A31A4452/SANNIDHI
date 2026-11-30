@@ -5,9 +5,9 @@ export interface Student {
   fullName: string;
   rollNumber: string;
   email: string;
-  phoneNumber?: string;
-  parentName?: string;
-  parentContactNumber?: string;
+  phoneNumber: string;
+  parentName: string;
+  parentContactNumber: string;
   departmentId: string;
   departmentName: string;
   academicYear: string; // e.g. "2024-2025"
@@ -17,7 +17,6 @@ export interface Student {
   accountStatus: AccountStatus;
   isClassRepresentative?: boolean;
   authorizedForCR?: boolean;
-  representativeRole?: 'CR' | 'GR' | string;
   attendancePercentage?: number;
   totalClasses?: number;
   attendedClasses?: number;
