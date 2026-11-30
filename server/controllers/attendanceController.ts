@@ -55,12 +55,19 @@ export const attendanceController = {
     try {
       const pool = getPool();
       const { departmentId, year, section, subjectId, date, period } = req.query;
+      const isFullDay = Number(period) === 0;
 
-      const result = await pool.query(
-        `SELECT * FROM attendance_records 
-         WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND subject_id = $4 AND date = $5 AND period = $6`,
-        [departmentId, Number(year), String(section).toUpperCase(), subjectId, date, Number(period)]
-      );
+      const result = isFullDay
+        ? await pool.query(
+            `SELECT * FROM attendance_records 
+             WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND date = $4 AND period = 0`,
+            [departmentId, Number(year), String(section).toUpperCase(), date]
+          )
+        : await pool.query(
+            `SELECT * FROM attendance_records 
+             WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND subject_id = $4 AND date = $5 AND period = $6`,
+            [departmentId, Number(year), String(section).toUpperCase(), subjectId, date, Number(period)]
+          );
 
       if (result.rows.length === 0) {
         res.json(null);
@@ -98,14 +105,21 @@ export const attendanceController = {
     try {
       const pool = getPool();
       const { departmentId, academicYear, year, section, subjectId, date, period, records, markedBy } = req.body;
+      const isFullDay = Number(period) === 0;
 
       // Get department and subject details
       const deptRes = await pool.query('SELECT name FROM departments WHERE id = $1', [departmentId]);
-      const subRes = await pool.query('SELECT subject_name, subject_code FROM subjects WHERE id = $1', [subjectId]);
-
       const deptName = deptRes.rows[0]?.name || 'Department';
-      const subName = subRes.rows[0]?.subject_name || 'Subject';
-      const subCode = subRes.rows[0]?.subject_code || 'SUB';
+
+      let subName = 'Full Day Attendance';
+      let subCode = 'FULL-DAY';
+      const finalSubjectId = isFullDay ? (subjectId || 'sub-fullday') : (subjectId || 'sub-general');
+
+      if (!isFullDay && subjectId) {
+        const subRes = await pool.query('SELECT subject_name, subject_code FROM subjects WHERE id = $1', [subjectId]);
+        subName = subRes.rows[0]?.subject_name || 'Subject';
+        subCode = subRes.rows[0]?.subject_code || 'SUB';
+      }
 
       const entries: any[] = [];
       let presentCount = 0;
@@ -131,21 +145,27 @@ export const attendanceController = {
       const total = entries.length;
       const pct = total > 0 ? Number(((presentCount / total) * 100).toFixed(1)) : 0;
 
-      // Check existing
-      const existing = await pool.query(
-        `SELECT id FROM attendance_records 
-         WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND subject_id = $4 AND date = $5 AND period = $6`,
-        [departmentId, year, section.toUpperCase(), subjectId, date, period]
-      );
+      // Check existing (handling Full Day vs period-specific)
+      const existing = isFullDay
+        ? await pool.query(
+            `SELECT id FROM attendance_records 
+             WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND date = $4 AND period = 0`,
+            [departmentId, year, section.toUpperCase(), date]
+          )
+        : await pool.query(
+            `SELECT id FROM attendance_records 
+             WHERE department_id = $1 AND year = $2 AND UPPER(section) = $3 AND subject_id = $4 AND date = $5 AND period = $6`,
+            [departmentId, year, section.toUpperCase(), finalSubjectId, date, period]
+          );
 
       let recordId = `att-${date}-p${period}-${Date.now()}`;
       if (existing.rows.length > 0) {
         recordId = existing.rows[0].id;
         await pool.query(
           `UPDATE attendance_records 
-           SET present_count = $1, absent_count = $2, attendance_percentage = $3, entries = $4, marked_by_user_id = $5, marked_by_name = $6, marked_by_role = $7, timestamp = CURRENT_TIMESTAMP
-           WHERE id = $8`,
-          [presentCount, absentCount, pct, JSON.stringify(entries), markedBy.userId, markedBy.name, markedBy.role, recordId]
+           SET present_count = $1, absent_count = $2, attendance_percentage = $3, entries = $4, marked_by_user_id = $5, marked_by_name = $6, marked_by_role = $7, subject_id = $8, subject_name = $9, subject_code = $10, timestamp = CURRENT_TIMESTAMP
+           WHERE id = $11`,
+          [presentCount, absentCount, pct, JSON.stringify(entries), markedBy.userId, markedBy.name, markedBy.role, finalSubjectId, subName, subCode, recordId]
         );
       } else {
         await pool.query(
@@ -158,7 +178,7 @@ export const attendanceController = {
             academicYear || '2024-2025',
             year,
             section.toUpperCase(),
-            subjectId,
+            finalSubjectId,
             subName,
             subCode,
             date,

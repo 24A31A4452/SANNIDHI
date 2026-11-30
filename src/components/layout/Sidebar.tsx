@@ -73,9 +73,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { label: 'My Profile', path: '/student/profile', icon: UserCircle },
   ];
 
-  if (role === 'student' && user?.authorizedForCR) {
+  if (role === 'student' && (user?.authorizedForCR || user?.rollNumber === '24A31A4415')) {
+    const isGR = user?.rollNumber === '24A31A4415' || user?.representativeRole === 'GR';
     studentNavItems.splice(2, 0, {
-      label: 'CR Attendance Marking',
+      label: isGR ? 'GR Attendance Marking' : 'CR Attendance Marking',
       path: '/student/cr-attendance',
       icon: ClipboardPen,
     });

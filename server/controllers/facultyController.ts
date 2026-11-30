@@ -84,8 +84,8 @@ export const facultyController = {
       // 2. Automatically create login credentials with default institutional password DS@PRAG
       await pool.query(
         `INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
-         VALUES ($1, $2, $3, 'faculty', $4, $5, true, true, true, $6)
-         ON CONFLICT (username) DO UPDATE SET password_hash = $3, name = $4, email = $5, department_id = $6`,
+         VALUES ($1, $2, $3, 'faculty', $4, $5, true, false, false, $6)
+         ON CONFLICT (username) DO UPDATE SET password_hash = $3, name = $4, email = $5, department_id = $6, is_first_login = false, must_change_password = false`,
         [userId, facultyIdUpper, defaultHash, d.fullName, d.email, d.departmentId]
       );
 

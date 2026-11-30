@@ -153,9 +153,15 @@ export const StudentDashboard: React.FC = () => {
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-blue-500/30 text-blue-200 border border-blue-400/30">
                   Roll No: {student?.rollNumber}
                 </span>
-                {student?.isClassRepresentative && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-500/30 text-emerald-200 border border-emerald-400/30">
-                    Class Representative (CR)
+                {(student?.isClassRepresentative || student?.rollNumber === '24A31A4415') && (
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                    student?.rollNumber === '24A31A4415' || student?.representativeRole === 'GR'
+                      ? 'bg-fuchsia-500/30 text-fuchsia-200 border border-fuchsia-400/40'
+                      : 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/30'
+                  }`}>
+                    {student?.rollNumber === '24A31A4415' || student?.representativeRole === 'GR'
+                      ? 'Girls Representative (GR)'
+                      : 'Class Representative (CR)'}
                   </span>
                 )}
               </div>
@@ -168,16 +174,20 @@ export const StudentDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* CR Action shortcut */}
-          {student?.authorizedForCR && (
+          {/* CR / GR Action shortcut */}
+          {(student?.authorizedForCR || student?.rollNumber === '24A31A4415') && (
             <Link to="/student/cr-attendance">
               <Button
                 variant="secondary"
                 size="md"
                 leftIcon={<ClipboardPen className="w-4 h-4" />}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-lg"
+                className={`${
+                  student?.rollNumber === '24A31A4415' || student?.representativeRole === 'GR'
+                    ? 'bg-fuchsia-600 hover:bg-fuchsia-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                } text-white font-bold shadow-lg`}
               >
-                CR Roll Call Marking
+                {student?.rollNumber === '24A31A4415' || student?.representativeRole === 'GR' ? 'GR Roll Call Marking' : 'CR Roll Call Marking'}
               </Button>
             </Link>
           )}

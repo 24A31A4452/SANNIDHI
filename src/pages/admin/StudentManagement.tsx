@@ -414,7 +414,6 @@ export const StudentManagement: React.FC = () => {
                 <th className="py-3 px-4">Roll Number</th>
                 <th className="py-3 px-4">Student Name</th>
                 <th className="py-3 px-4">Dept / Year / Sec</th>
-                <th className="py-3 px-4">Parent Details</th>
                 <th className="py-3 px-4">Attendance Rate</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
@@ -423,14 +422,14 @@ export const StudentManagement: React.FC = () => {
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-10 text-slate-400">
+                  <td colSpan={6} className="text-center py-10 text-slate-400">
                     <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
                     Loading student records...
                   </td>
                 </tr>
               ) : students.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-10 text-slate-400">
+                  <td colSpan={6} className="text-center py-10 text-slate-400">
                     No students match the selected filter criteria.
                   </td>
                 </tr>
@@ -441,9 +440,13 @@ export const StudentManagement: React.FC = () => {
                     <tr key={student.id} className="hover:bg-slate-50/80 transition">
                       <td className="py-3 px-4 font-mono font-bold text-blue-900">
                         {student.rollNumber}
-                        {student.isClassRepresentative && (
-                          <span className="ml-1.5 px-1.5 py-0.2 text-[9px] font-bold rounded bg-blue-100 text-blue-800 border border-blue-200">
-                            CR
+                        {(student.isClassRepresentative || student.rollNumber === '24A31A4415') && (
+                          <span className={`ml-1.5 px-1.5 py-0.2 text-[9px] font-bold rounded ${
+                            student.rollNumber === '24A31A4415' || student.representativeRole === 'GR'
+                              ? 'bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200'
+                              : 'bg-blue-100 text-blue-800 border border-blue-200'
+                          }`}>
+                            {student.rollNumber === '24A31A4415' || student.representativeRole === 'GR' ? 'GR' : 'CR'}
                           </span>
                         )}
                       </td>
@@ -457,10 +460,6 @@ export const StudentManagement: React.FC = () => {
                         <span className="font-semibold text-slate-800">{student.departmentName.split(' ')[0]}</span>
                         <span className="text-slate-400"> • </span>
                         <span>Yr {student.year} - {student.section}</span>
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        <div>{student.parentName}</div>
-                        <div className="text-[10px] text-slate-400">{student.parentContactNumber}</div>
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
@@ -635,42 +634,6 @@ export const StudentManagement: React.FC = () => {
             {errors.email && <p className="text-[11px] text-rose-600 mt-0.5">{errors.email.message}</p>}
           </div>
 
-          {/* Phone Number */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number *</label>
-            <input
-              type="text"
-              placeholder="10-digit mobile number"
-              {...register('phoneNumber')}
-              className="w-full text-xs rounded-lg border border-slate-300 px-3 py-2 focus:ring-1 focus:ring-blue-600"
-            />
-            {errors.phoneNumber && <p className="text-[11px] text-rose-600 mt-0.5">{errors.phoneNumber.message}</p>}
-          </div>
-
-          {/* Parent Name */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Parent / Guardian Name *</label>
-            <input
-              type="text"
-              placeholder="Parent full name"
-              {...register('parentName')}
-              className="w-full text-xs rounded-lg border border-slate-300 px-3 py-2 focus:ring-1 focus:ring-blue-600"
-            />
-            {errors.parentName && <p className="text-[11px] text-rose-600 mt-0.5">{errors.parentName.message}</p>}
-          </div>
-
-          {/* Parent Contact */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Parent Contact Number *</label>
-            <input
-              type="text"
-              placeholder="10-digit mobile number"
-              {...register('parentContactNumber')}
-              className="w-full text-xs rounded-lg border border-slate-300 px-3 py-2 focus:ring-1 focus:ring-blue-600"
-            />
-            {errors.parentContactNumber && <p className="text-[11px] text-rose-600 mt-0.5">{errors.parentContactNumber.message}</p>}
-          </div>
-
           {/* Department */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Department *</label>
@@ -803,16 +766,6 @@ export const StudentManagement: React.FC = () => {
                 <span className="text-slate-400 block text-[10px] uppercase font-semibold">Attendance Rate</span>
                 <span className="font-bold text-emerald-700">
                   {viewingStudent.attendancePercentage || 0}% ({viewingStudent.attendedClasses || 0}/{viewingStudent.totalClasses || 0} classes)
-                </span>
-              </div>
-              <div className="bg-white p-3 border rounded-lg">
-                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Student Contact</span>
-                <span className="text-slate-700">{viewingStudent.phoneNumber}</span>
-              </div>
-              <div className="bg-white p-3 border rounded-lg">
-                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Parent Contact</span>
-                <span className="text-slate-700">
-                  {viewingStudent.parentName} ({viewingStudent.parentContactNumber})
                 </span>
               </div>
             </div>

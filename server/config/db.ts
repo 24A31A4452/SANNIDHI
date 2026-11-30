@@ -1,8 +1,8 @@
 import { Pool } from 'pg';
-import { newDb } from 'pg-mem';
+import { newDb, DataType } from 'pg-mem';
 import bcrypt from 'bcryptjs';
-import fs from 'fs';
-import path from 'path';
+import * as fs from 'fs';
+import * as path from 'path';
 
 const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL;
 
@@ -102,14 +102,14 @@ export async function initDb(): Promise<any> {
   // Register common PostgreSQL functions
   memDb.public.registerFunction({
     name: 'now',
-    returns: memDb.public.getType('timestamp'),
+    returns: memDb.public.getType(DataType.timestamp),
     implementation: () => new Date(),
   });
 
   memDb.public.registerFunction({
     name: 'round',
-    args: [memDb.public.getType('float'), memDb.public.getType('integer')],
-    returns: memDb.public.getType('float'),
+    args: [memDb.public.getType(DataType.float), memDb.public.getType(DataType.integer)],
+    returns: memDb.public.getType(DataType.float),
     implementation: (val: number, decimals: number) => {
       const factor = Math.pow(10, decimals || 0);
       return Math.round(val * factor) / factor;
@@ -118,22 +118,22 @@ export async function initDb(): Promise<any> {
 
   memDb.public.registerFunction({
     name: 'least',
-    args: [memDb.public.getType('float'), memDb.public.getType('float')],
-    returns: memDb.public.getType('float'),
+    args: [memDb.public.getType(DataType.float), memDb.public.getType(DataType.float)],
+    returns: memDb.public.getType(DataType.float),
     implementation: (a: number, b: number) => Math.min(a, b),
   });
 
   memDb.public.registerFunction({
     name: 'greatest',
-    args: [memDb.public.getType('float'), memDb.public.getType('float')],
-    returns: memDb.public.getType('float'),
+    args: [memDb.public.getType(DataType.float), memDb.public.getType(DataType.float)],
+    returns: memDb.public.getType(DataType.float),
     implementation: (a: number, b: number) => Math.max(a, b),
   });
 
   memDb.public.registerFunction({
     name: 'replace',
-    args: [memDb.public.getType('text'), memDb.public.getType('text'), memDb.public.getType('text')],
-    returns: memDb.public.getType('text'),
+    args: [memDb.public.getType(DataType.text), memDb.public.getType(DataType.text), memDb.public.getType(DataType.text)],
+    returns: memDb.public.getType(DataType.text),
     implementation: (str: string, from: string, to: string) => (str ? str.split(from).join(to) : str),
   });
 
@@ -307,6 +307,7 @@ async function runMigrations(db: any) {
       account_status VARCHAR(16) DEFAULT 'active',
       is_class_representative BOOLEAN DEFAULT FALSE,
       authorized_for_cr BOOLEAN DEFAULT FALSE,
+      representative_role VARCHAR(32) DEFAULT 'CR',
       attendance_percentage FLOAT DEFAULT 0.0,
       total_classes INT DEFAULT 0,
       attended_classes INT DEFAULT 0
@@ -373,14 +374,18 @@ async function runMigrations(db: any) {
     UPDATE faculty SET email = 'priya.sundaram@gmail.com' WHERE faculty_id = 'FAC2021002';
 
     -- Passwords Configuration: Admin = PEC@1234!, Faculty 1st login = DS@PRAG
-    UPDATE users SET password_hash = '${bcrypt.hashSync('PEC@1234!', 10)}' WHERE username = 'admin';
-    UPDATE users SET password_hash = '${bcrypt.hashSync('DS@PRAG', 10)}', is_first_login = true, must_change_password = true WHERE role = 'faculty';
+    UPDATE users SET password_hash = '${bcrypt.hashSync('PEC@1234!', 10)}', is_first_login = false, must_change_password = false WHERE username = 'admin';
+    UPDATE users SET password_hash = '${bcrypt.hashSync('DS@PRAG', 10)}', is_first_login = false, must_change_password = false WHERE role = 'faculty';
 
     -- Synchronize all faculty accounts to users table so any Faculty ID can immediately log in with DS@PRAG
     INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
-    SELECT 'acc-' || LOWER(faculty_id), UPPER(faculty_id), '${bcrypt.hashSync('DS@PRAG', 10)}', 'faculty', full_name, email, true, true, true, department_id
+    SELECT 'acc-' || LOWER(faculty_id), UPPER(faculty_id), '${bcrypt.hashSync('DS@PRAG', 10)}', 'faculty', full_name, email, true, false, false, department_id
     FROM faculty
-    ON CONFLICT (username) DO UPDATE SET password_hash = '${bcrypt.hashSync('DS@PRAG', 10)}', name = EXCLUDED.name, email = EXCLUDED.email, department_id = EXCLUDED.department_id;
+    ON CONFLICT (username) DO UPDATE SET password_hash = '${bcrypt.hashSync('DS@PRAG', 10)}', name = EXCLUDED.name, email = EXCLUDED.email, department_id = EXCLUDED.department_id, is_first_login = false, must_change_password = false;
+
+    -- Ensure Student 24A31A4415 is designated as GR (Girls Representative) with full roll call authorization
+    UPDATE students SET is_class_representative = true, authorized_for_cr = true, representative_role = 'GR' WHERE roll_number = '24A31A4415';
+    UPDATE users SET is_first_login = false, must_change_password = false WHERE username = '24A31A4415';
 
     -- Synchronize department counters to match live faculty & student records
     UPDATE departments SET student_count = 72, faculty_count = 1, total_classes = 1 WHERE code = 'CSE(DS)';

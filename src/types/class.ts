@@ -9,6 +9,9 @@ export interface ClassSection {
   classTeacherName?: string;
   classRepresentativeRollNo?: string;
   classRepresentativeName?: string;
+  girlsRepresentativeRollNo?: string;
+  girlsRepresentativeName?: string;
+  grAuthorized?: boolean;
   studentCount: number;
   roomNumber?: string;
   crAuthorized: boolean;
