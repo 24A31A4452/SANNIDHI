@@ -148,14 +148,26 @@ export async function recalculateStudentAttendance(
     const matched = entries.find((e: any) => e.studentId === studentId || e.rollNumber === rollNumber);
     if (matched) {
       const isPresent = matched.status === 'present';
+      const isFullDay = Number(row.period) === 0;
 
       if (!dayPeriodMap.has(row.date)) {
         dayPeriodMap.set(row.date, []);
       }
-      dayPeriodMap.get(row.date)!.push({
-        status: isPresent ? 'present' : 'absent',
-        period: Number(row.period),
-      });
+
+      if (isFullDay) {
+        // Full Day counts as 7 periods conducted
+        for (let p = 1; p <= 7; p++) {
+          dayPeriodMap.get(row.date)!.push({
+            status: isPresent ? 'present' : 'absent',
+            period: p,
+          });
+        }
+      } else {
+        dayPeriodMap.get(row.date)!.push({
+          status: isPresent ? 'present' : 'absent',
+          period: Number(row.period),
+        });
+      }
 
       // Track subject-wise
       const subId = row.subject_id || row.subject_code;
@@ -168,8 +180,13 @@ export async function recalculateStudentAttendance(
         });
       }
       const subEntry = subjectMap.get(subId)!;
-      subEntry.total++;
-      if (isPresent) subEntry.present++;
+      if (isFullDay) {
+        subEntry.total += 7;
+        if (isPresent) subEntry.present += 7;
+      } else {
+        subEntry.total++;
+        if (isPresent) subEntry.present++;
+      }
     }
   }
 

@@ -47,7 +47,7 @@ export const StudentAttendanceHistory: React.FC = () => {
   const handleExportCSV = () => {
     const rows = sessions.map((s) => ({
       Date: s.date,
-      Period: `Period ${s.period}`,
+      Period: s.period === 0 ? 'Full Day (7 Periods)' : `Period ${s.period}`,
       'Course Code': s.subjectCode,
       'Course Title': s.subjectName,
       Status: s.status,
@@ -131,7 +131,9 @@ export const StudentAttendanceHistory: React.FC = () => {
                   <tr key={idx} className="hover:bg-slate-50 transition">
                     <td className="py-3 px-4 font-medium text-slate-900">
                       <div>{formatDate(s.date)}</div>
-                      <span className="text-[10px] text-blue-700 font-semibold">Period {s.period}</span>
+                      <span className="text-[10px] text-blue-700 font-semibold">
+                        {s.period === 0 ? 'Full Day (7 Periods)' : `Period ${s.period}`}
+                      </span>
                     </td>
                     <td className="py-3 px-4">
                       <span className="font-mono font-bold text-blue-900 block">{s.subjectCode}</span>

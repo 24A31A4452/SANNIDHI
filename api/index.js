@@ -2079,13 +2079,23 @@ async function recalculateStudentAttendance(studentId, pool2, minThreshold = 75)
     const matched = entries.find((e) => e.studentId === studentId || e.rollNumber === rollNumber);
     if (matched) {
       const isPresent = matched.status === "present";
+      const isFullDay = Number(row.period) === 0;
       if (!dayPeriodMap.has(row.date)) {
         dayPeriodMap.set(row.date, []);
       }
-      dayPeriodMap.get(row.date).push({
-        status: isPresent ? "present" : "absent",
-        period: Number(row.period)
-      });
+      if (isFullDay) {
+        for (let p = 1; p <= 7; p++) {
+          dayPeriodMap.get(row.date).push({
+            status: isPresent ? "present" : "absent",
+            period: p
+          });
+        }
+      } else {
+        dayPeriodMap.get(row.date).push({
+          status: isPresent ? "present" : "absent",
+          period: Number(row.period)
+        });
+      }
       const subId = row.subject_id || row.subject_code;
       if (!subjectMap.has(subId)) {
         subjectMap.set(subId, {
@@ -2096,8 +2106,13 @@ async function recalculateStudentAttendance(studentId, pool2, minThreshold = 75)
         });
       }
       const subEntry = subjectMap.get(subId);
-      subEntry.total++;
-      if (isPresent) subEntry.present++;
+      if (isFullDay) {
+        subEntry.total += 7;
+        if (isPresent) subEntry.present += 7;
+      } else {
+        subEntry.total++;
+        if (isPresent) subEntry.present++;
+      }
     }
   }
   const { semesterAttendancePct, totalConducted, totalPresent, totalAbsent, dailyBreakdown } = calculateStandardDailyBreakdown(dayPeriodMap);
@@ -2487,12 +2502,13 @@ var reportController = {
       const stdResult = await pool2.query(stdQuery, stdParams);
       const students = stdResult.rows;
       const totalStudents = students.length;
-      const totalPeriodsConducted = records.length;
+      const totalPeriodsConducted = records.reduce((acc, r) => acc + (Number(r.period) === 0 ? 7 : 1), 0);
       let totalPresentMarks = 0;
       let totalAbsentMarks = 0;
       records.forEach((r) => {
-        totalPresentMarks += Number(r.present_count || 0);
-        totalAbsentMarks += Number(r.absent_count || 0);
+        const weight = Number(r.period) === 0 ? 7 : 1;
+        totalPresentMarks += Number(r.present_count || 0) * weight;
+        totalAbsentMarks += Number(r.absent_count || 0) * weight;
       });
       const totalStudentSessions = totalPresentMarks + totalAbsentMarks;
       let overallAttendancePct = totalStudentSessions > 0 ? Number((totalPresentMarks / totalStudentSessions * 100).toFixed(1)) : 0;
@@ -2518,9 +2534,10 @@ var reportController = {
             studentMap: {}
           };
         }
-        dayMap[dStr].totalPeriods += 1;
-        dayMap[dStr].presentStudents += Number(r.present_count || 0);
-        dayMap[dStr].absentStudents += Number(r.absent_count || 0);
+        const weight = Number(r.period) === 0 ? 7 : 1;
+        dayMap[dStr].totalPeriods += weight;
+        dayMap[dStr].presentStudents += Number(r.present_count || 0) * weight;
+        dayMap[dStr].absentStudents += Number(r.absent_count || 0) * weight;
         if (Number(r.period) !== 0) {
           dayMap[dStr].isFullDayOnly = false;
         }
@@ -2546,9 +2563,9 @@ var reportController = {
           if (Number(r.period) === 0) {
             dayMap[dStr].studentMap[roll].isFullDay = true;
           }
-          dayMap[dStr].studentMap[roll].totalPeriods += 1;
+          dayMap[dStr].studentMap[roll].totalPeriods += weight;
           if (e.status === "present") {
-            dayMap[dStr].studentMap[roll].presentPeriods += 1;
+            dayMap[dStr].studentMap[roll].presentPeriods += weight;
           }
           if (e.remarks) {
             dayMap[dStr].studentMap[roll].remarks.push(e.remarks);
@@ -2612,7 +2629,7 @@ var reportController = {
           date: r.date,
           day: dayName,
           period: Number(r.period),
-          periodLabel: Number(r.period) === 0 ? "Full Day" : `Period ${r.period}`,
+          periodLabel: Number(r.period) === 0 ? "Full Day (7 Periods)" : `Period ${r.period}`,
           subjectId: r.subject_id,
           subjectCode: r.subject_code,
           subjectName: r.subject_name,
@@ -2707,13 +2724,23 @@ var reportController = {
           );
           if (matchedEntry) {
             const isP = matchedEntry.status === "present";
+            const isFullDay = Number(rec.period) === 0;
             if (!dayPeriodMap.has(rec.date)) {
               dayPeriodMap.set(rec.date, []);
             }
-            dayPeriodMap.get(rec.date).push({
-              status: isP ? "present" : "absent",
-              period: Number(rec.period)
-            });
+            if (isFullDay) {
+              for (let p = 1; p <= 7; p++) {
+                dayPeriodMap.get(rec.date).push({
+                  status: isP ? "present" : "absent",
+                  period: p
+                });
+              }
+            } else {
+              dayPeriodMap.get(rec.date).push({
+                status: isP ? "present" : "absent",
+                period: Number(rec.period)
+              });
+            }
             const sKey = rec.subject_id || rec.subject_code;
             if (!stdSubMap.has(sKey)) {
               stdSubMap.set(sKey, {
@@ -2725,15 +2752,20 @@ var reportController = {
               });
             }
             const subData = stdSubMap.get(sKey);
-            subData.total++;
-            if (isP) subData.present++;
+            if (isFullDay) {
+              subData.total += 7;
+              if (isP) subData.present += 7;
+            } else {
+              subData.total++;
+              if (isP) subData.present++;
+            }
             const dObj = /* @__PURE__ */ new Date(rec.date + "T00:00:00");
             const dName = dObj.toLocaleDateString("en-US", { weekday: "short" });
             history.push({
               recordId: rec.id,
               date: rec.date,
               day: dName,
-              period: rec.period,
+              period: rec.period === 0 ? "Full Day (7 Periods)" : rec.period,
               subjectCode: rec.subject_code,
               subjectName: rec.subject_name,
               facultyName: rec.marked_by_name,
@@ -3181,22 +3213,24 @@ var dashboardController = {
       const todayObj = /* @__PURE__ */ new Date();
       const todayStr = todayObj.toISOString().split("T")[0];
       const targetDate = String(date || todayStr);
-      const semesterConductedPeriods = records.length;
+      const semesterConductedPeriods = records.reduce((acc, r) => acc + (Number(r.period) === 0 ? 7 : 1), 0);
       let semesterPresentRecords = 0;
       let semesterAbsentRecords = 0;
       records.forEach((r) => {
-        semesterPresentRecords += Number(r.present_count || 0);
-        semesterAbsentRecords += Number(r.absent_count || 0);
+        const weight = Number(r.period) === 0 ? 7 : 1;
+        semesterPresentRecords += Number(r.present_count || 0) * weight;
+        semesterAbsentRecords += Number(r.absent_count || 0) * weight;
       });
       const semesterTotalMarked = semesterPresentRecords + semesterAbsentRecords;
       const semesterAttendancePct = semesterTotalMarked > 0 ? Number((semesterPresentRecords / semesterTotalMarked * 100).toFixed(1)) : 0;
       const targetDateRecords = records.filter((r) => r.date === targetDate);
-      const dayConductedPeriods = targetDateRecords.length;
+      const dayConductedPeriods = targetDateRecords.reduce((acc, r) => acc + (Number(r.period) === 0 ? 7 : 1), 0);
       let dayPresentRecords = 0;
       let dayAbsentRecords = 0;
       targetDateRecords.forEach((r) => {
-        dayPresentRecords += Number(r.present_count || 0);
-        dayAbsentRecords += Number(r.absent_count || 0);
+        const weight = Number(r.period) === 0 ? 7 : 1;
+        dayPresentRecords += Number(r.present_count || 0) * weight;
+        dayAbsentRecords += Number(r.absent_count || 0) * weight;
       });
       const dayTotalMarked = dayPresentRecords + dayAbsentRecords;
       const dayAttendancePct = dayTotalMarked > 0 ? Number((dayPresentRecords / dayTotalMarked * 100).toFixed(1)) : 0;
@@ -3206,9 +3240,10 @@ var dashboardController = {
           dayMap.set(r.date, { date: r.date, conducted: 0, present: 0, absent: 0 });
         }
         const d = dayMap.get(r.date);
-        d.conducted += 1;
-        d.present += Number(r.present_count || 0);
-        d.absent += Number(r.absent_count || 0);
+        const weight = Number(r.period) === 0 ? 7 : 1;
+        d.conducted += weight;
+        d.present += Number(r.present_count || 0) * weight;
+        d.absent += Number(r.absent_count || 0) * weight;
       });
       const dayWiseBreakdown = Array.from(dayMap.values()).map((d) => {
         const tot = d.present + d.absent;
@@ -3412,7 +3447,7 @@ var dashboardController = {
           id: r.id,
           date: r.date,
           period: r.period,
-          periodLabel: r.period === 0 ? "Full Day" : `Period ${r.period}`,
+          periodLabel: r.period === 0 ? "Full Day (7 Periods)" : `Period ${r.period}`,
           subjectCode: r.subject_code,
           subjectName: r.subject_name,
           facultyName: r.marked_by_name,

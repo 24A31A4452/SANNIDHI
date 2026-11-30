@@ -386,7 +386,7 @@ export const AttendanceMarking: React.FC = () => {
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div>
               <span className="font-bold">Existing Attendance Session Detected:</span> Attendance for{' '}
-              <strong>{selectedSubject?.subjectCode}</strong> on <strong>{selectedDate}</strong> ({selectedPeriod === 0 ? 'Full Day Attendance' : `Period ${selectedPeriod}`}) was already recorded by{' '}
+              <strong>{selectedSubject?.subjectCode}</strong> on <strong>{selectedDate}</strong> ({selectedPeriod === 0 ? 'Full Day Attendance (7 Periods)' : `Period ${selectedPeriod}`}) was already recorded by{' '}
               <strong>
                 {existingRecord.markedByName} ({existingRecord.markedByRole})
               </strong>
@@ -594,7 +594,7 @@ export const AttendanceMarking: React.FC = () => {
               <span className="text-slate-400">Course / Subject:</span>
               <span className="font-bold text-slate-900">
                 {isFullDay
-                  ? '✓ Full Day Campus Attendance (All Periods)'
+                  ? '✓ Full Day Campus Attendance (7 Periods conducted)'
                   : `${selectedSubject?.subjectName || ''} (${selectedSubject?.subjectCode || ''})`}
               </span>
             </div>
@@ -607,7 +607,7 @@ export const AttendanceMarking: React.FC = () => {
             <div className="flex justify-between">
               <span className="text-slate-400">Date & Session:</span>
               <span className="font-semibold text-slate-800">
-                {selectedDate} ({selectedPeriod === 0 ? 'Full Day Attendance' : `Period ${selectedPeriod}`})
+                {selectedDate} ({selectedPeriod === 0 ? 'Full Day Attendance (7 Periods)' : `Period ${selectedPeriod}`})
               </span>
             </div>
             <div className="flex justify-between pt-2 border-t border-slate-200">
@@ -639,7 +639,7 @@ export const AttendanceMarking: React.FC = () => {
           </div>
           <h4 className="text-sm font-bold text-slate-900">Roll Call Successfully Recorded!</h4>
           <p className="text-xs text-slate-500 leading-relaxed">
-            Attendance for {selectedSubject?.subjectCode} ({selectedPeriod === 0 ? 'Full Day Attendance' : `Period ${selectedPeriod}`}) has been saved and student attendance statistics have been updated.
+            Attendance for {selectedSubject?.subjectCode} ({selectedPeriod === 0 ? 'Full Day Attendance (7 Periods)' : `Period ${selectedPeriod}`}) has been saved and student attendance statistics have been updated.
           </p>
         </div>
       </Modal>

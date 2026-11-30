@@ -124,9 +124,10 @@ export const StudentDashboard: React.FC = () => {
           (e.studentId && e.studentId === studentId)
       );
       if (entry) {
-        liveConducted++;
+        const weight = Number(record.period) === 0 ? 7 : 1;
+        liveConducted += weight;
         if (entry.status === 'present') {
-          liveAttended++;
+          liveAttended += weight;
         }
       }
     });
@@ -296,15 +297,19 @@ export const StudentDashboard: React.FC = () => {
             const subRecords = allAttendanceRecords.filter(
               (r) => r.subjectId === sub.id || r.subjectCode === sub.subjectCode
             );
-            const subTotal = subRecords.length;
+            let subTotal = 0;
             let subAttended = 0;
             subRecords.forEach((r) => {
+              const weight = Number(r.period) === 0 ? 7 : 1;
               const e = r.entries?.find(
                 (entry: any) =>
                   entry.studentId === student?.id ||
                   entry.rollNumber?.toUpperCase() === student?.rollNumber?.toUpperCase()
               );
-              if (e?.status === 'present') subAttended++;
+              if (e) {
+                subTotal += weight;
+                if (e.status === 'present') subAttended += weight;
+              }
             });
             const subPct = subTotal > 0 ? Number(((subAttended / subTotal) * 100).toFixed(1)) : 0.0;
             const subEligible = subTotal > 0 ? subPct >= minThreshold : true;
@@ -396,7 +401,7 @@ export const StudentDashboard: React.FC = () => {
                       <span className="text-slate-700">{session.subjectName}</span>
                     </div>
                     <p className="text-[11px] text-slate-500 mt-0.5">
-                      {formatDate(session.date)} (Period {session.period}) • Recorded by {session.markedBy}
+                      {formatDate(session.date)} ({session.period === 0 ? 'Full Day (7 Periods)' : `Period ${session.period}`}) • Recorded by {session.markedBy}
                     </p>
                   </div>
                 </div>

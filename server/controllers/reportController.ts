@@ -99,13 +99,14 @@ export const reportController = {
       // 3. Compute Summary KPI Cards (Requirement 5)
       // Only 5 cards: Total Students, Total Periods Conducted, Total Present, Total Absent, Overall Attendance Percentage
       const totalStudents = students.length;
-      const totalPeriodsConducted = records.length;
+      const totalPeriodsConducted = records.reduce((acc: number, r: any) => acc + (Number(r.period) === 0 ? 7 : 1), 0);
       let totalPresentMarks = 0;
       let totalAbsentMarks = 0;
 
       records.forEach((r: any) => {
-        totalPresentMarks += Number(r.present_count || 0);
-        totalAbsentMarks += Number(r.absent_count || 0);
+        const weight = Number(r.period) === 0 ? 7 : 1;
+        totalPresentMarks += Number(r.present_count || 0) * weight;
+        totalAbsentMarks += Number(r.absent_count || 0) * weight;
       });
 
       const totalStudentSessions = totalPresentMarks + totalAbsentMarks;
@@ -160,9 +161,10 @@ export const reportController = {
             studentMap: {},
           };
         }
-        dayMap[dStr].totalPeriods += 1;
-        dayMap[dStr].presentStudents += Number(r.present_count || 0);
-        dayMap[dStr].absentStudents += Number(r.absent_count || 0);
+        const weight = Number(r.period) === 0 ? 7 : 1;
+        dayMap[dStr].totalPeriods += weight;
+        dayMap[dStr].presentStudents += Number(r.present_count || 0) * weight;
+        dayMap[dStr].absentStudents += Number(r.absent_count || 0) * weight;
         if (Number(r.period) !== 0) {
           dayMap[dStr].isFullDayOnly = false;
         }
@@ -191,9 +193,9 @@ export const reportController = {
           if (Number(r.period) === 0) {
             dayMap[dStr].studentMap[roll].isFullDay = true;
           }
-          dayMap[dStr].studentMap[roll].totalPeriods += 1;
+          dayMap[dStr].studentMap[roll].totalPeriods += weight;
           if (e.status === 'present') {
-            dayMap[dStr].studentMap[roll].presentPeriods += 1;
+            dayMap[dStr].studentMap[roll].presentPeriods += weight;
           }
           if (e.remarks) {
             dayMap[dStr].studentMap[roll].remarks.push(e.remarks);
@@ -278,7 +280,7 @@ export const reportController = {
           date: r.date,
           day: dayName,
           period: Number(r.period),
-          periodLabel: Number(r.period) === 0 ? 'Full Day' : `Period ${r.period}`,
+          periodLabel: Number(r.period) === 0 ? 'Full Day (7 Periods)' : `Period ${r.period}`,
           subjectId: r.subject_id,
           subjectCode: r.subject_code,
           subjectName: r.subject_name,
@@ -388,13 +390,26 @@ export const reportController = {
 
           if (matchedEntry) {
             const isP = matchedEntry.status === 'present';
+            const isFullDay = Number(rec.period) === 0;
+
             if (!dayPeriodMap.has(rec.date)) {
               dayPeriodMap.set(rec.date, []);
             }
-            dayPeriodMap.get(rec.date)!.push({
-              status: isP ? 'present' : 'absent',
-              period: Number(rec.period),
-            });
+
+            if (isFullDay) {
+              // Full Day counts as 7 periods conducted
+              for (let p = 1; p <= 7; p++) {
+                dayPeriodMap.get(rec.date)!.push({
+                  status: isP ? 'present' : 'absent',
+                  period: p,
+                });
+              }
+            } else {
+              dayPeriodMap.get(rec.date)!.push({
+                status: isP ? 'present' : 'absent',
+                period: Number(rec.period),
+              });
+            }
 
             // Track Subject-wise attendance
             const sKey = rec.subject_id || rec.subject_code;
@@ -408,8 +423,13 @@ export const reportController = {
               });
             }
             const subData = stdSubMap.get(sKey)!;
-            subData.total++;
-            if (isP) subData.present++;
+            if (isFullDay) {
+              subData.total += 7;
+              if (isP) subData.present += 7;
+            } else {
+              subData.total++;
+              if (isP) subData.present++;
+            }
 
             const dObj = new Date(rec.date + 'T00:00:00');
             const dName = dObj.toLocaleDateString('en-US', { weekday: 'short' });
@@ -418,7 +438,7 @@ export const reportController = {
               recordId: rec.id,
               date: rec.date,
               day: dName,
-              period: rec.period,
+              period: rec.period === 0 ? 'Full Day (7 Periods)' : rec.period,
               subjectCode: rec.subject_code,
               subjectName: rec.subject_name,
               facultyName: rec.marked_by_name,

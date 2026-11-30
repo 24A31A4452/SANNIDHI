@@ -61,12 +61,13 @@ export const dashboardController = {
       const targetDate = String(date || todayStr);
 
       // Semester (all-time) totals
-      const semesterConductedPeriods = records.length;
+      const semesterConductedPeriods = records.reduce((acc: number, r: any) => acc + (Number(r.period) === 0 ? 7 : 1), 0);
       let semesterPresentRecords = 0;
       let semesterAbsentRecords = 0;
       records.forEach((r: any) => {
-        semesterPresentRecords += Number(r.present_count || 0);
-        semesterAbsentRecords += Number(r.absent_count || 0);
+        const weight = Number(r.period) === 0 ? 7 : 1;
+        semesterPresentRecords += Number(r.present_count || 0) * weight;
+        semesterAbsentRecords += Number(r.absent_count || 0) * weight;
       });
       const semesterTotalMarked = semesterPresentRecords + semesterAbsentRecords;
       const semesterAttendancePct = semesterTotalMarked > 0
@@ -75,12 +76,13 @@ export const dashboardController = {
 
       // Day-wise metrics for targetDate (e.g. 30 Nov)
       const targetDateRecords = records.filter((r: any) => r.date === targetDate);
-      const dayConductedPeriods = targetDateRecords.length;
+      const dayConductedPeriods = targetDateRecords.reduce((acc: number, r: any) => acc + (Number(r.period) === 0 ? 7 : 1), 0);
       let dayPresentRecords = 0;
       let dayAbsentRecords = 0;
       targetDateRecords.forEach((r: any) => {
-        dayPresentRecords += Number(r.present_count || 0);
-        dayAbsentRecords += Number(r.absent_count || 0);
+        const weight = Number(r.period) === 0 ? 7 : 1;
+        dayPresentRecords += Number(r.present_count || 0) * weight;
+        dayAbsentRecords += Number(r.absent_count || 0) * weight;
       });
       const dayTotalMarked = dayPresentRecords + dayAbsentRecords;
       const dayAttendancePct = dayTotalMarked > 0
@@ -94,9 +96,10 @@ export const dashboardController = {
           dayMap.set(r.date, { date: r.date, conducted: 0, present: 0, absent: 0 });
         }
         const d = dayMap.get(r.date)!;
-        d.conducted += 1;
-        d.present += Number(r.present_count || 0);
-        d.absent += Number(r.absent_count || 0);
+        const weight = Number(r.period) === 0 ? 7 : 1;
+        d.conducted += weight;
+        d.present += Number(r.present_count || 0) * weight;
+        d.absent += Number(r.absent_count || 0) * weight;
       });
 
       const dayWiseBreakdown = Array.from(dayMap.values())
@@ -344,7 +347,7 @@ export const dashboardController = {
           id: r.id,
           date: r.date,
           period: r.period,
-          periodLabel: r.period === 0 ? 'Full Day' : `Period ${r.period}`,
+          periodLabel: r.period === 0 ? 'Full Day (7 Periods)' : `Period ${r.period}`,
           subjectCode: r.subject_code,
           subjectName: r.subject_name,
           facultyName: r.marked_by_name,

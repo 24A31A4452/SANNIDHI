@@ -59,7 +59,7 @@ export const AttendanceOverview: React.FC = () => {
     const rows = records.map((r) => ({
       'Session ID': r.id,
       'Date': r.date,
-      'Period': `Period ${r.period}`,
+      'Period': r.period === 0 ? 'Full Day (7 Periods)' : `Period ${r.period}`,
       'Department': r.departmentName,
       'Year & Sec': `Yr ${r.year} - ${r.section}`,
       'Subject Code': r.subjectCode,
@@ -191,7 +191,7 @@ export const AttendanceOverview: React.FC = () => {
                     <td className="py-3 px-4 font-medium text-slate-900">
                       <div>{formatDate(record.date)}</div>
                       <div className="text-[10px] text-blue-700 font-semibold uppercase">
-                        {record.period === 0 ? 'Full Day Attendance' : `Period ${record.period}`}
+                        {record.period === 0 ? 'Full Day Attendance (7 Periods)' : `Period ${record.period}`}
                       </div>
                     </td>
                     <td className="py-3 px-4">
@@ -282,7 +282,7 @@ export const AttendanceOverview: React.FC = () => {
               <div>
                 <span className="text-slate-400 block text-[10px] uppercase font-bold">Date & Hour</span>
                 <span className="font-semibold text-slate-800">
-                  {viewingRecord.date} (P{viewingRecord.period})
+                  {viewingRecord.date} ({viewingRecord.period === 0 ? 'Full Day (7 Periods)' : `P${viewingRecord.period}`})
                 </span>
               </div>
               <div>
