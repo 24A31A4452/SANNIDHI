@@ -63,6 +63,8 @@ router.delete('/classes/:id', authMiddleware, roleGuard(['admin']), classControl
 router.get('/attendance', attendanceController.getRecords);
 router.get('/attendance/check-duplicate', attendanceController.checkDuplicate);
 router.post('/attendance', authMiddleware, attendanceController.saveAttendance);
+router.post('/attendance/reset', attendanceController.resetAllAttendance);
+router.get('/attendance/reset', attendanceController.resetAllAttendance);
 
 // --- Reports Routes ---
 router.get('/reports/analytics', reportController.getAnalytics);

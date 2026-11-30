@@ -26,4 +26,9 @@ export const attendanceApi = {
     const response = await apiClient.post<AttendanceRecord>('/attendance', { ...payload, markedBy });
     return response.data;
   },
+
+  resetAllAttendance: async (): Promise<{ message: string }> => {
+    const response = await apiClient.post<{ message: string }>('/attendance/reset');
+    return response.data;
+  },
 };

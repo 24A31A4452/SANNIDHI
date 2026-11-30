@@ -2310,6 +2310,18 @@ var attendanceController = {
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
+  },
+  resetAllAttendance: async (req, res) => {
+    try {
+      const pool2 = getPool();
+      await pool2.query("DELETE FROM attendance_records");
+      await pool2.query("DELETE FROM student_daily_scores");
+      await pool2.query("UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0");
+      await persistDatabaseToDisk();
+      res.json({ message: "All semester attendance records cleared and student metrics reset to 0.0%" });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
   }
 };
 
@@ -3041,7 +3053,7 @@ var dashboardController = {
   getStats: async (req, res) => {
     try {
       const pool2 = getPool();
-      const { departmentId, timeframe = "week", startDate, endDate } = req.query;
+      const { departmentId, timeframe = "week", startDate, endDate, date, viewMode = "day" } = req.query;
       let minThreshold = 75;
       let academicYear = "2026-2027";
       let semester = "Even Semester";
@@ -3082,18 +3094,54 @@ var dashboardController = {
       recordQuery += " ORDER BY timestamp DESC, date DESC, period DESC";
       const recordsRes = await pool2.query(recordQuery, recordParams);
       const records = recordsRes.rows;
-      const totalConductedPeriods = records.length;
-      let presentRecords = 0;
-      let absentRecords = 0;
-      records.forEach((r) => {
-        presentRecords += Number(r.present_count || 0);
-        absentRecords += Number(r.absent_count || 0);
-      });
-      const totalMarked = presentRecords + absentRecords;
-      const overallAttendancePct = totalMarked > 0 ? Number((presentRecords / totalMarked * 100).toFixed(1)) : 0;
-      const eligibilityStatus = overallAttendancePct >= minThreshold ? "Eligible" : "Shortage";
       const todayObj = /* @__PURE__ */ new Date();
       const todayStr = todayObj.toISOString().split("T")[0];
+      const targetDate = String(date || todayStr);
+      const semesterConductedPeriods = records.length;
+      let semesterPresentRecords = 0;
+      let semesterAbsentRecords = 0;
+      records.forEach((r) => {
+        semesterPresentRecords += Number(r.present_count || 0);
+        semesterAbsentRecords += Number(r.absent_count || 0);
+      });
+      const semesterTotalMarked = semesterPresentRecords + semesterAbsentRecords;
+      const semesterAttendancePct = semesterTotalMarked > 0 ? Number((semesterPresentRecords / semesterTotalMarked * 100).toFixed(1)) : 0;
+      const targetDateRecords = records.filter((r) => r.date === targetDate);
+      const dayConductedPeriods = targetDateRecords.length;
+      let dayPresentRecords = 0;
+      let dayAbsentRecords = 0;
+      targetDateRecords.forEach((r) => {
+        dayPresentRecords += Number(r.present_count || 0);
+        dayAbsentRecords += Number(r.absent_count || 0);
+      });
+      const dayTotalMarked = dayPresentRecords + dayAbsentRecords;
+      const dayAttendancePct = dayTotalMarked > 0 ? Number((dayPresentRecords / dayTotalMarked * 100).toFixed(1)) : 0;
+      const dayMap = /* @__PURE__ */ new Map();
+      records.forEach((r) => {
+        if (!dayMap.has(r.date)) {
+          dayMap.set(r.date, { date: r.date, conducted: 0, present: 0, absent: 0 });
+        }
+        const d = dayMap.get(r.date);
+        d.conducted += 1;
+        d.present += Number(r.present_count || 0);
+        d.absent += Number(r.absent_count || 0);
+      });
+      const dayWiseBreakdown = Array.from(dayMap.values()).map((d) => {
+        const tot = d.present + d.absent;
+        return {
+          date: d.date,
+          conductedPeriods: d.conducted,
+          presentRecords: d.present,
+          absentRecords: d.absent,
+          attendancePct: tot > 0 ? Number((d.present / tot * 100).toFixed(1)) : 0
+        };
+      }).sort((a, b) => b.date.localeCompare(a.date));
+      const isDayMode = viewMode !== "semester";
+      const totalConductedPeriods = isDayMode ? dayConductedPeriods : semesterConductedPeriods;
+      const presentRecords = isDayMode ? dayPresentRecords : semesterPresentRecords;
+      const absentRecords = isDayMode ? dayAbsentRecords : semesterAbsentRecords;
+      const overallAttendancePct = isDayMode ? dayAttendancePct : semesterAttendancePct;
+      const eligibilityStatus = overallAttendancePct >= minThreshold ? "Eligible" : "Shortage";
       let trendData = [];
       if (timeframe === "today") {
         const todayRecords = records.filter((r) => r.date === todayStr);
@@ -3330,11 +3378,28 @@ var dashboardController = {
           overallAttendancePct,
           eligibilityStatus,
           minThreshold,
-          totalDepartments: departmentsList.length
+          totalDepartments: departmentsList.length,
+          viewMode: isDayMode ? "day" : "semester",
+          selectedDate: targetDate
         },
+        dayStats: {
+          date: targetDate,
+          conductedPeriods: dayConductedPeriods,
+          presentRecords: dayPresentRecords,
+          absentRecords: dayAbsentRecords,
+          attendancePct: dayAttendancePct
+        },
+        semesterStats: {
+          totalConductedPeriods: semesterConductedPeriods,
+          presentRecords: semesterPresentRecords,
+          absentRecords: semesterAbsentRecords,
+          overallAttendancePct: semesterAttendancePct
+        },
+        dayWiseBreakdown,
         academicContext: {
           academicYear,
           semester,
+          selectedDate: targetDate,
           currentDateFormatted: new Intl.DateTimeFormat("en-GB", {
             weekday: "long",
             day: "numeric",
@@ -3392,6 +3457,8 @@ router.delete("/classes/:id", authMiddleware, roleGuard(["admin"]), classControl
 router.get("/attendance", attendanceController.getRecords);
 router.get("/attendance/check-duplicate", attendanceController.checkDuplicate);
 router.post("/attendance", authMiddleware, attendanceController.saveAttendance);
+router.post("/attendance/reset", attendanceController.resetAllAttendance);
+router.get("/attendance/reset", attendanceController.resetAllAttendance);
 router.get("/reports/analytics", reportController.getAnalytics);
 router.get("/reports/daily", reportController.getDailyReport);
 router.get("/reports/students", reportController.getStudentReport);

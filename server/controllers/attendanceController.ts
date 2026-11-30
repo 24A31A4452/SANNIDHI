@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { getPool } from '../config/db';
+import { getPool, persistDatabaseToDisk } from '../config/db';
 import { recalculateStudentsAttendance } from '../services/standardAttendanceService';
 
 export const attendanceController = {
@@ -201,6 +201,19 @@ export const attendanceController = {
         attendancePercentage: pct,
         entries,
       });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  },
+
+  resetAllAttendance: async (req: Request, res: Response): Promise<void> => {
+    try {
+      const pool = getPool();
+      await pool.query('DELETE FROM attendance_records');
+      await pool.query('DELETE FROM student_daily_scores');
+      await pool.query('UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0');
+      await persistDatabaseToDisk();
+      res.json({ message: 'All semester attendance records cleared and student metrics reset to 0.0%' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

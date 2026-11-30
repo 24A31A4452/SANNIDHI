@@ -8,11 +8,22 @@ export interface DashboardSummary {
   eligibilityStatus: 'Eligible' | 'Shortage';
   minThreshold: number;
   totalDepartments: number;
+  viewMode?: 'day' | 'semester';
+  selectedDate?: string;
+}
+
+export interface DayWiseSummaryItem {
+  date: string;
+  conductedPeriods: number;
+  presentRecords: number;
+  absentRecords: number;
+  attendancePct: number;
 }
 
 export interface AcademicContext {
   academicYear: string;
   semester: string;
+  selectedDate?: string;
   currentDateFormatted: string;
   departments: Array<{ id: string; name: string; code: string }>;
 }
@@ -81,4 +92,27 @@ export interface DashboardResponse {
   recentActivities: RecentAttendanceActivity[];
   attendanceAlerts: AttendanceAlertItem[];
   totalShortageCount: number;
+  dayStats?: {
+    date: string;
+    conductedPeriods: number;
+    presentRecords: number;
+    absentRecords: number;
+    attendancePct: number;
+  };
+  semesterStats?: {
+    totalConductedPeriods: number;
+    presentRecords: number;
+    absentRecords: number;
+    overallAttendancePct: number;
+  };
+  dayWiseBreakdown?: DayWiseSummaryItem[];
+}
+
+export interface DashboardFilterParams {
+  departmentId?: string;
+  timeframe?: 'today' | 'week' | 'month' | 'semester' | 'custom';
+  startDate?: string;
+  endDate?: string;
+  date?: string;
+  viewMode?: 'day' | 'semester';
 }

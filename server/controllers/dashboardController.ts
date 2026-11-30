@@ -5,7 +5,7 @@ export const dashboardController = {
   getStats: async (req: Request, res: Response): Promise<void> => {
     try {
       const pool = getPool();
-      const { departmentId, timeframe = 'week', startDate, endDate } = req.query;
+      const { departmentId, timeframe = 'week', startDate, endDate, date, viewMode = 'day' } = req.query;
 
       // 1. Fetch system settings for configurable attendance threshold
       let minThreshold = 75.0;
@@ -55,28 +55,72 @@ export const dashboardController = {
       const recordsRes = await pool.query(recordQuery, recordParams);
       const records = recordsRes.rows;
 
-      // Aggregate overall attendance metrics
-      const totalConductedPeriods = records.length;
-      let presentRecords = 0;
-      let absentRecords = 0;
+      // Date determinations (e.g. today: 2026-11-30)
+      const todayObj = new Date();
+      const todayStr = todayObj.toISOString().split('T')[0];
+      const targetDate = String(date || todayStr);
 
+      // Semester (all-time) totals
+      const semesterConductedPeriods = records.length;
+      let semesterPresentRecords = 0;
+      let semesterAbsentRecords = 0;
       records.forEach((r: any) => {
-        presentRecords += Number(r.present_count || 0);
-        absentRecords += Number(r.absent_count || 0);
+        semesterPresentRecords += Number(r.present_count || 0);
+        semesterAbsentRecords += Number(r.absent_count || 0);
       });
-
-      const totalMarked = presentRecords + absentRecords;
-      // Standard Formula: (Total Present / Total Conducted) * 100
-      const overallAttendancePct = totalMarked > 0
-        ? Number(((presentRecords / totalMarked) * 100).toFixed(1))
+      const semesterTotalMarked = semesterPresentRecords + semesterAbsentRecords;
+      const semesterAttendancePct = semesterTotalMarked > 0
+        ? Number(((semesterPresentRecords / semesterTotalMarked) * 100).toFixed(1))
         : 0.0;
 
+      // Day-wise metrics for targetDate (e.g. 30 Nov)
+      const targetDateRecords = records.filter((r: any) => r.date === targetDate);
+      const dayConductedPeriods = targetDateRecords.length;
+      let dayPresentRecords = 0;
+      let dayAbsentRecords = 0;
+      targetDateRecords.forEach((r: any) => {
+        dayPresentRecords += Number(r.present_count || 0);
+        dayAbsentRecords += Number(r.absent_count || 0);
+      });
+      const dayTotalMarked = dayPresentRecords + dayAbsentRecords;
+      const dayAttendancePct = dayTotalMarked > 0
+        ? Number(((dayPresentRecords / dayTotalMarked) * 100).toFixed(1))
+        : 0.0;
+
+      // Day-wise breakdown register across all dates with attendance
+      const dayMap = new Map<string, { date: string; conducted: number; present: number; absent: number }>();
+      records.forEach((r: any) => {
+        if (!dayMap.has(r.date)) {
+          dayMap.set(r.date, { date: r.date, conducted: 0, present: 0, absent: 0 });
+        }
+        const d = dayMap.get(r.date)!;
+        d.conducted += 1;
+        d.present += Number(r.present_count || 0);
+        d.absent += Number(r.absent_count || 0);
+      });
+
+      const dayWiseBreakdown = Array.from(dayMap.values())
+        .map((d) => {
+          const tot = d.present + d.absent;
+          return {
+            date: d.date,
+            conductedPeriods: d.conducted,
+            presentRecords: d.present,
+            absentRecords: d.absent,
+            attendancePct: tot > 0 ? Number(((d.present / tot) * 100).toFixed(1)) : 0.0,
+          };
+        })
+        .sort((a, b) => b.date.localeCompare(a.date));
+
+      // Choose whether summary cards show Day-wise or Semester cumulative
+      const isDayMode = viewMode !== 'semester';
+      const totalConductedPeriods = isDayMode ? dayConductedPeriods : semesterConductedPeriods;
+      const presentRecords = isDayMode ? dayPresentRecords : semesterPresentRecords;
+      const absentRecords = isDayMode ? dayAbsentRecords : semesterAbsentRecords;
+      const overallAttendancePct = isDayMode ? dayAttendancePct : semesterAttendancePct;
       const eligibilityStatus = overallAttendancePct >= minThreshold ? 'Eligible' : 'Shortage';
 
       // 5. Compute Trend Data based on Timeframe
-      const todayObj = new Date();
-      const todayStr = todayObj.toISOString().split('T')[0];
-
       let trendData: Array<{
         label: string;
         name: string;
@@ -356,10 +400,27 @@ export const dashboardController = {
           eligibilityStatus,
           minThreshold,
           totalDepartments: departmentsList.length,
+          viewMode: isDayMode ? 'day' : 'semester',
+          selectedDate: targetDate,
         },
+        dayStats: {
+          date: targetDate,
+          conductedPeriods: dayConductedPeriods,
+          presentRecords: dayPresentRecords,
+          absentRecords: dayAbsentRecords,
+          attendancePct: dayAttendancePct,
+        },
+        semesterStats: {
+          totalConductedPeriods: semesterConductedPeriods,
+          presentRecords: semesterPresentRecords,
+          absentRecords: semesterAbsentRecords,
+          overallAttendancePct: semesterAttendancePct,
+        },
+        dayWiseBreakdown,
         academicContext: {
           academicYear,
           semester,
+          selectedDate: targetDate,
           currentDateFormatted: new Intl.DateTimeFormat('en-GB', {
             weekday: 'long',
             day: 'numeric',

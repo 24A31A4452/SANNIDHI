@@ -6,6 +6,8 @@ export interface DashboardFilterParams {
   timeframe?: 'today' | 'week' | 'month' | 'semester' | 'custom';
   startDate?: string;
   endDate?: string;
+  date?: string;
+  viewMode?: 'day' | 'semester';
 }
 
 export const dashboardApi = {
