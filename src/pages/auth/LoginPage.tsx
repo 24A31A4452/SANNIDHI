@@ -57,8 +57,16 @@ export const LoginPage: React.FC = () => {
         navigate('/student/dashboard');
       }
     } catch (err: any) {
-      const serverMsg = err.response?.data?.error;
-      setErrorMessage(serverMsg || err.message || 'Login failed. Please check your credentials.');
+      const serverMsg = err.response?.data?.error || err.response?.data?.message;
+      if (serverMsg) {
+        setErrorMessage(serverMsg);
+      } else if (err.response?.status === 401) {
+        setErrorMessage('Invalid credentials. Please verify your Roll Number, Faculty ID, or Admin password.');
+      } else if (err.response?.status === 400) {
+        setErrorMessage('Please check your inputs and ensure all required fields are filled.');
+      } else {
+        setErrorMessage(err.message || 'Login failed. Please check your credentials.');
+      }
     } finally {
       setIsSubmitting(false);
     }

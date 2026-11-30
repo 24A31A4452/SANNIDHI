@@ -51,7 +51,10 @@ export const accountController = {
       const { status } = req.body;
       const isActive = status === 'active';
 
-      await pool.query('UPDATE users SET is_active = $1 WHERE id = $2', [isActive, id]);
+      await pool.query(
+        'UPDATE users SET is_active = $1 WHERE id = $2 OR LOWER(username) = LOWER($2) OR id = $3',
+        [isActive, id, `acc-${id.toLowerCase()}`]
+      );
       res.json({ message: 'Account status updated' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -64,20 +67,24 @@ export const accountController = {
       const { id } = req.params;
 
       // Find user role to determine default password
-      const userRes = await pool.query('SELECT role, username FROM users WHERE id = $1', [id]);
+      const userRes = await pool.query(
+        'SELECT id, role, username FROM users WHERE id = $1 OR LOWER(username) = LOWER($1) OR id = $2',
+        [id, `acc-${id.toLowerCase()}`]
+      );
       if (userRes.rows.length === 0) {
         res.status(404).json({ error: 'User not found' });
         return;
       }
 
-      const role = userRes.rows[0].role;
+      const targetUser = userRes.rows[0];
+      const role = targetUser.role;
       const defaultPassword = role === 'student' ? 'pragati2026' : role === 'faculty' ? 'DS@PRAG' : 'PEC@1234!';
       const hashedPassword = bcrypt.hashSync(defaultPassword, 10);
 
       // Reset password and reset first-login status to TRUE
       await pool.query(
         'UPDATE users SET password_hash = $1, is_first_login = true, must_change_password = true WHERE id = $2',
-        [hashedPassword, id]
+        [hashedPassword, targetUser.id]
       );
 
       res.json({

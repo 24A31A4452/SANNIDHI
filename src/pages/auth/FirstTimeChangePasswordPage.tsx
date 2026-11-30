@@ -95,7 +95,8 @@ export const FirstTimeChangePasswordPage: React.FC = () => {
         }
       }, 1200);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to update password. Please check your credentials.');
+      const serverMsg = err.response?.data?.error || err.response?.data?.message;
+      setErrorMessage(serverMsg || err.message || 'Failed to update password. Please check your credentials.');
     } finally {
       setIsSubmitting(false);
     }
