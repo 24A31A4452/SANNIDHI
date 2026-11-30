@@ -3196,7 +3196,7 @@ var dashboardController = {
       const presentRecords = isDayMode ? dayPresentRecords : semesterPresentRecords;
       const absentRecords = isDayMode ? dayAbsentRecords : semesterAbsentRecords;
       const overallAttendancePct = isDayMode ? dayAttendancePct : semesterAttendancePct;
-      const eligibilityStatus = overallAttendancePct >= minThreshold ? "Eligible" : "Shortage";
+      const eligibilityStatus = totalConductedPeriods === 0 ? "Not Started" : overallAttendancePct >= minThreshold ? "Eligible" : "Shortage";
       let trendData = [];
       if (timeframe === "today") {
         const todayRecords = records.filter((r) => r.date === todayStr);
@@ -3368,7 +3368,7 @@ var dashboardController = {
           presentRecords: attData.present,
           absentRecords: attData.absent,
           attendancePct: pct,
-          status: pct >= minThreshold ? "Eligible" : "Shortage",
+          status: attData.sessions === 0 ? "Not Started" : pct >= minThreshold ? "Eligible" : "Shortage",
           color: colors[idx % colors.length]
         };
       });

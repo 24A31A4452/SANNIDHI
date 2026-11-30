@@ -118,7 +118,9 @@ export const dashboardController = {
       const presentRecords = isDayMode ? dayPresentRecords : semesterPresentRecords;
       const absentRecords = isDayMode ? dayAbsentRecords : semesterAbsentRecords;
       const overallAttendancePct = isDayMode ? dayAttendancePct : semesterAttendancePct;
-      const eligibilityStatus = overallAttendancePct >= minThreshold ? 'Eligible' : 'Shortage';
+      const eligibilityStatus = totalConductedPeriods === 0
+        ? 'Not Started'
+        : (overallAttendancePct >= minThreshold ? 'Eligible' : 'Shortage');
 
       // 5. Compute Trend Data based on Timeframe
       let trendData: Array<{
@@ -322,7 +324,9 @@ export const dashboardController = {
           presentRecords: attData.present,
           absentRecords: attData.absent,
           attendancePct: pct,
-          status: pct >= minThreshold ? ('Eligible' as const) : ('Shortage' as const),
+          status: attData.sessions === 0
+            ? ('Not Started' as const)
+            : (pct >= minThreshold ? ('Eligible' as const) : ('Shortage' as const)),
           color: colors[idx % colors.length],
         };
       });

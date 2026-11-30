@@ -734,63 +734,7 @@ export const INITIAL_SETTINGS: SystemSettings = {
   ],
 };
 
-// Generate historical attendance records for CS501
+// Initial attendance records (Clean Slate: empty)
 export function generateInitialAttendance(): AttendanceRecord[] {
-  const records: AttendanceRecord[] = [];
-  const dates = [
-    '2024-11-11',
-    '2024-11-12',
-    '2024-11-13',
-    '2024-11-14',
-    '2024-11-15',
-    '2024-11-18',
-    '2024-11-19',
-    '2024-11-20',
-  ];
-
-  dates.forEach((date, dateIdx) => {
-    // 2 periods per day
-    [1, 2].forEach((period) => {
-      const entries = INITIAL_STUDENTS.map((std, sIdx) => {
-        // Pseudo-realistic pattern
-        const isAbsent = (sIdx + dateIdx + period) % 5 === 0;
-        return {
-          studentId: std.id,
-          rollNumber: std.rollNumber,
-          studentName: std.fullName,
-          status: (isAbsent ? 'absent' : 'present') as 'present' | 'absent',
-        };
-      });
-
-      const presentCount = entries.filter((e) => e.status === 'present').length;
-      const absentCount = entries.filter((e) => e.status === 'absent').length;
-      const totalStudents = entries.length;
-      const pct = Number(((presentCount / totalStudents) * 100).toFixed(1));
-
-      records.push({
-        id: `att-${date}-p${period}`,
-        departmentId: 'dept-cse',
-        departmentName: 'Computer Science & Engineering',
-        academicYear: '2024-2025',
-        year: 3,
-        section: 'A',
-        subjectId: 'sub-cs501',
-        subjectName: 'Data Structures & Algorithms',
-        subjectCode: 'CS501',
-        date,
-        period,
-        markedByUserId: 'fac-1',
-        markedByName: 'Dr. Ramesh Sharma',
-        markedByRole: 'faculty',
-        totalStudents,
-        presentCount,
-        absentCount,
-        attendancePercentage: pct,
-        entries,
-        timestamp: `${date} 10:00:00`,
-      });
-    });
-  });
-
-  return records;
+  return [];
 }
