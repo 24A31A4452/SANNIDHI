@@ -91,7 +91,7 @@ export const ReportsAndAnalytics: React.FC = () => {
   const [periodModalSearch, setPeriodModalSearch] = useState<string>('');
   const [selectedStudentReport, setSelectedStudentReport] = useState<StudentWiseRow | null>(null);
   const [studentModalSearch, setStudentModalSearch] = useState<string>('');
-  const [studentModalTab, setStudentModalTab] = useState<'ledger' | 'periods'>('ledger');
+  const [studentModalTab, setStudentModalTab] = useState<'daily' | 'subjects' | 'periods'>('daily');
   const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
   const [lastSyncTime, setLastSyncTime] = useState<Date>(new Date());
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
@@ -256,8 +256,9 @@ export const ReportsAndAnalytics: React.FC = () => {
     });
   };
 
-  // 3. Student-wise Attendance Report Export (Hybrid Score + Daily Adjustment)
+  // 3. Student-wise Attendance Report Export (Standard Percentage & Eligibility)
   const handleExportStudentExcel = () => {
+    const minThresh = analytics.summary.minThreshold || 75;
     const rows = analytics.studentWise.map((s) => ({
       'Roll Number': s.rollNumber,
       'Student Name': s.studentName,
@@ -267,15 +268,16 @@ export const ReportsAndAnalytics: React.FC = () => {
       'Total Periods Conducted': s.totalConducted,
       'Present Periods': s.presentPeriods,
       'Absent Periods': s.absentPeriods,
-      'Daily Adjustment': s.latestDailyAdjustmentFormatted || '—',
-      'Cumulative Attendance %': `${s.attendancePct}%`,
-      Standing: s.attendancePct >= 75 ? 'Satisfactory' : s.attendancePct >= 65 ? 'Shortage Alert' : 'Critical Shortage',
+      'Daily Attendance %': s.latestDailyAdjustmentFormatted || `${s.latestDailyAdjustment ?? 0}%`,
+      'Overall Attendance %': `${s.attendancePct}%`,
+      'Eligibility Status': s.attendancePct >= minThresh ? 'Eligible' : 'Shortage',
     }));
     exportToExcel('SANNIDHI_Student_Attendance_Report', rows);
   };
 
   const handleExportStudentPDF = () => {
-    const headers = ['Roll No', 'Student Name', 'Conducted', 'Present', 'Absent', 'Daily Adj.', 'Cumulative %', 'Status'];
+    const minThresh = analytics.summary.minThreshold || 75;
+    const headers = ['Roll No', 'Student Name', 'Conducted', 'Present', 'Absent', 'Daily %', 'Attendance %', 'Status'];
     const rows = analytics.studentWise.map((s) => [
       s.rollNumber,
       s.studentName,
@@ -284,11 +286,12 @@ export const ReportsAndAnalytics: React.FC = () => {
       s.absentPeriods,
       s.latestDailyAdjustmentFormatted || '—',
       `${s.attendancePct}%`,
-      s.attendancePct >= 75 ? 'Satisfactory' : s.attendancePct >= 65 ? 'Shortage Warning' : 'Critical Shortage',
+      s.attendancePct >= minThresh ? 'Eligible' : 'Shortage',
     ]);
-    exportToPDF('Student-wise Attendance Report', 'Individual student hybrid cumulative attendance standing and daily adjustments', headers, rows, {
+    exportToPDF('Student-wise Attendance Report', 'Individual student semester attendance records and eligibility standing', headers, rows, {
       'Total Students': analytics.studentWise.length.toString(),
       Department: departmentId !== 'all' ? departmentId : 'All Departments',
+      'Min Requirement': `${minThresh}%`,
       Generated: new Date().toLocaleDateString('en-IN'),
     });
   };
@@ -1235,8 +1238,9 @@ export const ReportsAndAnalytics: React.FC = () => {
                     <th className="py-3 px-4">Conducted Periods</th>
                     <th className="py-3 px-4 text-emerald-700">Present Periods</th>
                     <th className="py-3 px-4 text-rose-700">Absent Periods</th>
-                    <th className="py-3 px-4 text-center">Daily Adjustment</th>
-                    <th className="py-3 px-4">Cumulative Score %</th>
+                    <th className="py-3 px-4 text-center">Daily Attendance %</th>
+                    <th className="py-3 px-4">Overall %</th>
+                    <th className="py-3 px-4">Eligibility</th>
                     <th className="py-3 px-4 text-right">Attendance History</th>
                   </tr>
                 </thead>
@@ -1251,17 +1255,13 @@ export const ReportsAndAnalytics: React.FC = () => {
                       <td className="py-3 px-4 font-bold text-emerald-600">{std.presentPeriods}</td>
                       <td className="py-3 px-4 font-bold text-rose-600">{std.absentPeriods}</td>
                       <td className="py-3 px-4 text-center">
-                        {std.latestDailyAdjustment !== null && std.latestDailyAdjustment !== undefined ? (
-                          <span
-                            className={`font-mono font-bold text-xs px-2.5 py-0.5 rounded-full inline-block ${
-                              std.latestDailyAdjustment > 0
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : std.latestDailyAdjustment < 0
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : 'bg-slate-50 text-slate-600 border border-slate-200'
-                            }`}
-                          >
-                            {std.latestDailyAdjustmentFormatted || `${std.latestDailyAdjustment}%`}
+                        {std.latestDailyAdjustmentFormatted && std.latestDailyAdjustmentFormatted !== '—' ? (
+                          <span className="font-mono font-bold text-xs px-2.5 py-0.5 rounded-full inline-block bg-slate-100 text-slate-800 border border-slate-200">
+                            {std.latestDailyAdjustmentFormatted}
+                          </span>
+                        ) : std.latestDailyAdjustment !== null && std.latestDailyAdjustment !== undefined ? (
+                          <span className="font-mono font-bold text-xs px-2.5 py-0.5 rounded-full inline-block bg-slate-100 text-slate-800 border border-slate-200">
+                            {std.latestDailyAdjustment}%
                           </span>
                         ) : (
                           <span className="text-slate-400 font-mono text-xs">0.00%</span>
@@ -1270,22 +1270,31 @@ export const ReportsAndAnalytics: React.FC = () => {
                       <td className="py-3 px-4">
                         <span
                           className={`font-extrabold text-xs px-2.5 py-1 rounded-full ${
-                            std.attendancePct >= 75
+                            std.attendancePct >= (analytics.summary.minThreshold || 75)
                               ? 'bg-emerald-100 text-emerald-800'
-                              : std.attendancePct >= 65
-                              ? 'bg-amber-100 text-amber-800'
                               : 'bg-rose-100 text-rose-800'
                           }`}
                         >
                           {std.attendancePct}%
                         </span>
                       </td>
+                      <td className="py-3 px-4">
+                        {std.attendancePct >= (analytics.summary.minThreshold || 75) ? (
+                          <span className="font-bold text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 inline-block">
+                            Eligible
+                          </span>
+                        ) : (
+                          <span className="font-bold text-[11px] px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 inline-block">
+                            Shortage
+                          </span>
+                        )}
+                      </td>
                       <td className="py-3 px-4 text-right">
                         <button
                           onClick={() => {
                             setSelectedStudentReport(std);
                             setStudentModalSearch('');
-                            setStudentModalTab('ledger');
+                            setStudentModalTab('daily');
                           }}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold transition"
                         >
@@ -1296,7 +1305,7 @@ export const ReportsAndAnalytics: React.FC = () => {
                   ))}
                   {analytics.studentWise.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="py-8 text-center text-slate-400 font-medium">
+                      <td colSpan={11} className="py-8 text-center text-slate-400 font-medium">
                         No student reports found for the selected criteria.
                       </td>
                     </tr>
@@ -1422,33 +1431,41 @@ export const ReportsAndAnalytics: React.FC = () => {
                 </strong>
               </div>
               <div>
-                <span className="text-slate-500 block">Periods (P / A):</span>
-                <span className="text-emerald-700 font-bold">{selectedStudentReport.presentPeriods} Present</span> /{' '}
-                <span className="text-rose-700 font-bold">{selectedStudentReport.absentPeriods} Absent</span>
+                <span className="text-slate-500 block">Periods (P / A / Tot):</span>
+                <span className="text-emerald-700 font-bold">{selectedStudentReport.presentPeriods} P</span> /{' '}
+                <span className="text-rose-700 font-bold">{selectedStudentReport.absentPeriods} A</span>{' '}
+                <span className="text-slate-500 font-semibold">({selectedStudentReport.totalConducted} Conducted)</span>
               </div>
               <div>
-                <span className="text-slate-500 block">Daily Adjustment:</span>
-                <span
-                  className={`font-mono font-bold text-xs px-2 py-0.5 rounded-full inline-block mt-0.5 ${
-                    (selectedStudentReport.latestDailyAdjustment || 0) > 0
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : (selectedStudentReport.latestDailyAdjustment || 0) < 0
-                      ? 'bg-rose-100 text-rose-800'
-                      : 'bg-slate-100 text-slate-700'
-                  }`}
-                >
-                  {selectedStudentReport.latestDailyAdjustmentFormatted || '0.00%'}
+                <span className="text-slate-500 block">Latest Daily Turnout:</span>
+                <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-full inline-block mt-0.5 bg-slate-100 text-slate-700 border border-slate-200">
+                  {selectedStudentReport.latestDailyAdjustmentFormatted || '—'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 block">Cumulative Score:</span>
-                <strong
-                  className={`text-sm font-extrabold ${
-                    selectedStudentReport.attendancePct >= 75 ? 'text-emerald-600' : 'text-rose-600'
-                  }`}
-                >
-                  {selectedStudentReport.attendancePct}%
-                </strong>
+                <span className="text-slate-500 block">Overall Attendance:</span>
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <strong
+                    className={`text-sm font-extrabold ${
+                      selectedStudentReport.attendancePct >= (analytics.summary.minThreshold || 75)
+                        ? 'text-emerald-600'
+                        : 'text-rose-600'
+                    }`}
+                  >
+                    {selectedStudentReport.attendancePct}%
+                  </strong>
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                      selectedStudentReport.attendancePct >= (analytics.summary.minThreshold || 75)
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-rose-100 text-rose-800'
+                    }`}
+                  >
+                    {selectedStudentReport.attendancePct >= (analytics.summary.minThreshold || 75)
+                      ? 'Eligible'
+                      : 'Shortage'}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -1456,14 +1473,25 @@ export const ReportsAndAnalytics: React.FC = () => {
             <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
               <button
                 type="button"
-                onClick={() => setStudentModalTab('ledger')}
+                onClick={() => setStudentModalTab('daily')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                  studentModalTab === 'ledger'
+                  studentModalTab === 'daily'
                     ? 'bg-blue-600 text-white shadow-sm'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                📊 Day-wise Hybrid Score Ledger
+                📊 Day-wise Attendance Breakdown
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudentModalTab('subjects')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  studentModalTab === 'subjects'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                📚 Subject Breakdown
               </button>
               <button
                 type="button"
@@ -1478,18 +1506,18 @@ export const ReportsAndAnalytics: React.FC = () => {
               </button>
             </div>
 
-            {studentModalTab === 'ledger' ? (
-              /* Day-wise Hybrid Score Ledger (Requirements 2-5, 10, 11) */
+            {studentModalTab === 'daily' && (
+              /* Day-wise Attendance Breakdown */
               <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100 sticky top-0 text-slate-700 font-bold uppercase text-[10px]">
                     <tr>
                       <th className="py-2.5 px-3">Date & Day</th>
-                      <th className="py-2.5 px-3">Total Periods</th>
+                      <th className="py-2.5 px-3">Conducted Periods</th>
                       <th className="py-2.5 px-3 text-emerald-700">Present</th>
                       <th className="py-2.5 px-3 text-rose-700">Absent</th>
-                      <th className="py-2.5 px-3">Daily Adjustment Formula</th>
-                      <th className="py-2.5 px-3 text-right">Cumulative Score</th>
+                      <th className="py-2.5 px-3">Daily Attendance %</th>
+                      <th className="py-2.5 px-3 text-right">Cumulative Attendance %</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1503,15 +1531,11 @@ export const ReportsAndAnalytics: React.FC = () => {
                           <td className="py-2 px-3 font-bold text-emerald-600">{d.presentPeriods}</td>
                           <td className="py-2 px-3 font-bold text-rose-600">{d.absentPeriods}</td>
                           <td className="py-2 px-3">
-                            {d.presentPeriods === 0 ? (
-                              <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200">
-                                -2.50% (All Absent)
-                              </span>
-                            ) : (
-                              <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                +{d.dailyAdjustment.toFixed(2)}% ({d.presentPeriods}/{d.totalPeriods} × 0.8)
-                              </span>
-                            )}
+                            <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                              {d.dailyAttendanceFormatted
+                                ? `${d.dailyAttendanceFormatted} (${d.presentPeriods}/${d.totalPeriods})`
+                                : `${(d.dailyAttendancePct ?? ((d.presentPeriods / (d.totalPeriods || 1)) * 100)).toFixed(1)}% (${d.presentPeriods}/${d.totalPeriods})`}
+                            </span>
                           </td>
                           <td className="py-2 px-3 text-right font-mono font-extrabold text-blue-900 text-xs">
                             {d.cumulativeScore}%
@@ -1521,14 +1545,76 @@ export const ReportsAndAnalytics: React.FC = () => {
                     ) : (
                       <tr>
                         <td colSpan={6} className="py-6 text-center text-slate-400">
-                          No daily attendance scores recorded yet.
+                          No daily attendance records found.
                         </td>
                       </tr>
                     )}
                   </tbody>
                 </table>
               </div>
-            ) : (
+            )}
+
+            {studentModalTab === 'subjects' && (
+              /* Subject-wise Attendance Breakdown */
+              <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-100 sticky top-0 text-slate-700 font-bold uppercase text-[10px]">
+                    <tr>
+                      <th className="py-2.5 px-3">Subject Code</th>
+                      <th className="py-2.5 px-3">Subject Name</th>
+                      <th className="py-2.5 px-3">Conducted</th>
+                      <th className="py-2.5 px-3 text-emerald-700">Present</th>
+                      <th className="py-2.5 px-3 text-rose-700">Absent</th>
+                      <th className="py-2.5 px-3">Subject Attendance %</th>
+                      <th className="py-2.5 px-3 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {selectedStudentReport.subjectBreakdown && selectedStudentReport.subjectBreakdown.length > 0 ? (
+                      selectedStudentReport.subjectBreakdown.map((s, idx) => (
+                        <tr key={s.subjectId || s.subjectCode || idx} className="hover:bg-slate-50">
+                          <td className="py-2 px-3 font-mono font-bold text-blue-700">{s.subjectCode}</td>
+                          <td className="py-2 px-3 font-semibold text-slate-800">{s.subjectName}</td>
+                          <td className="py-2 px-3 font-semibold text-slate-700">{s.totalConducted}</td>
+                          <td className="py-2 px-3 font-bold text-emerald-600">{s.presentPeriods}</td>
+                          <td className="py-2 px-3 font-bold text-rose-600">{s.absentPeriods}</td>
+                          <td className="py-2 px-3">
+                            <span
+                              className={`font-mono font-bold text-xs px-2 py-0.5 rounded ${
+                                s.attendancePct >= (analytics.summary.minThreshold || 75)
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-rose-100 text-rose-800'
+                              }`}
+                            >
+                              {s.attendancePct}%
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 text-right">
+                            <span
+                              className={`font-bold text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                                s.status === 'Eligible'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+                              }`}
+                            >
+                              {s.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={7} className="py-6 text-center text-slate-400">
+                          No subject attendance records found.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {studentModalTab === 'periods' && (
               /* Period-wise Session Log */
               <div className="space-y-3">
                 <div className="relative">
@@ -1551,7 +1637,6 @@ export const ReportsAndAnalytics: React.FC = () => {
                         <th className="py-2.5 px-3">Subject</th>
                         <th className="py-2.5 px-3">Faculty Instructor</th>
                         <th className="py-2.5 px-3">Status</th>
-                        <th className="py-2.5 px-3">Daily Adj.</th>
                         <th className="py-2.5 px-3">Remarks</th>
                       </tr>
                     </thead>
@@ -1580,15 +1665,12 @@ export const ReportsAndAnalytics: React.FC = () => {
                               {h.status}
                             </span>
                           </td>
-                          <td className="py-2 px-3 font-mono font-bold text-[11px] text-slate-700">
-                            {h.dailyAdjustmentFormatted || '—'}
-                          </td>
                           <td className="py-2 px-3 text-slate-500 text-[11px]">{h.remarks || '—'}</td>
                         </tr>
                       ))}
                       {filteredStudentHistory.length === 0 && (
                         <tr>
-                          <td colSpan={7} className="py-6 text-center text-slate-400">
+                          <td colSpan={6} className="py-6 text-center text-slate-400">
                             No session history records matched.
                           </td>
                         </tr>

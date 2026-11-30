@@ -28,6 +28,7 @@ export interface AnalyticsSummary {
   totalPresent: number;
   totalAbsent: number;
   overallAttendancePct: number;
+  minThreshold?: number;
 }
 
 export interface DayWiseRow {
@@ -97,9 +98,22 @@ export interface StudentDailyScoreBreakdown {
   totalPeriods: number;
   presentPeriods: number;
   absentPeriods: number;
-  dailyAdjustment: number;
-  dailyAdjustmentFormatted: string;
+  dailyAdjustment?: number;
+  dailyAdjustmentFormatted?: string;
+  dailyAttendancePct?: number;
+  dailyAttendanceFormatted?: string;
   cumulativeScore: number;
+}
+
+export interface StudentSubjectBreakdown {
+  subjectId?: string;
+  subjectCode: string;
+  subjectName: string;
+  totalConducted: number;
+  presentPeriods: number;
+  absentPeriods: number;
+  attendancePct: number;
+  status: 'Eligible' | 'Shortage';
 }
 
 export interface StudentAttendanceHistoryEntry {
@@ -129,9 +143,12 @@ export interface StudentWiseRow {
   presentPeriods: number;
   absentPeriods: number;
   attendancePct: number;
+  status?: 'Eligible' | 'Shortage';
+  minThreshold?: number;
   latestDailyAdjustment?: number | null;
   latestDailyAdjustmentFormatted?: string;
   dailyBreakdown?: StudentDailyScoreBreakdown[];
+  subjectBreakdown?: StudentSubjectBreakdown[];
   history: StudentAttendanceHistoryEntry[];
 }
 

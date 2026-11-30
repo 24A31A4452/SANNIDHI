@@ -7,21 +7,25 @@ export const dashboardController = {
       const pool = getPool();
 
       // Execute live aggregated queries across students, attendance, faculty, and departments
+      const todayStr = new Date().toISOString().split('T')[0];
       const [
         studentsCountRes,
         facultyCountRes,
         deptCountRes,
         classCountRes,
-        studentsAvgRes,
+        periodsConductedRes,
+        recordsSumRes,
         latestAttendanceRes,
         attendanceRecordsRes,
         departmentsRes,
+        settingsRes,
       ] = await Promise.all([
         pool.query('SELECT COUNT(*) as count FROM students'),
         pool.query('SELECT COUNT(*) as count FROM faculty'),
         pool.query('SELECT COUNT(*) as count FROM departments'),
         pool.query('SELECT COUNT(*) as count FROM classes'),
-        pool.query('SELECT COALESCE(AVG(attendance_percentage), 0.0) as avg_percentage FROM students'),
+        pool.query('SELECT COUNT(*) as count FROM attendance_records'),
+        pool.query('SELECT COALESCE(SUM(present_count), 0) as total_present, COALESCE(SUM(absent_count), 0) as total_absent FROM attendance_records'),
         pool.query('SELECT * FROM attendance_records ORDER BY timestamp DESC LIMIT 1'),
         pool.query('SELECT * FROM attendance_records ORDER BY timestamp DESC LIMIT 7'),
         pool.query(`
@@ -36,15 +40,34 @@ export const dashboardController = {
           GROUP BY d.id, d.code, d.name
           ORDER BY student_count DESC, avg_percentage DESC
         `),
+        pool.query("SELECT value FROM settings WHERE key = 'system_settings'"),
       ]);
 
       const totalStudents = parseInt(studentsCountRes.rows[0].count, 10);
       const totalFaculty = parseInt(facultyCountRes.rows[0].count, 10);
       const totalDepartments = parseInt(deptCountRes.rows[0].count, 10);
       const totalClasses = parseInt(classCountRes.rows[0].count, 10);
+      const totalConductedPeriods = parseInt(periodsConductedRes.rows[0].count, 10);
 
-      const rawOverall = parseFloat(studentsAvgRes.rows[0].avg_percentage || '0.0');
-      const overallAttendancePct = parseFloat(rawOverall.toFixed(1));
+      const presentRecords = parseInt(recordsSumRes.rows[0].total_present, 10);
+      const absentRecords = parseInt(recordsSumRes.rows[0].total_absent, 10);
+      const totalPeriodRecords = presentRecords + absentRecords;
+
+      // Standard College Overall Attendance Formula: (Total Present / Total Conducted) * 100
+      const overallAttendancePct = totalPeriodRecords > 0
+        ? parseFloat(((presentRecords / totalPeriodRecords) * 100).toFixed(1))
+        : 0.0;
+
+      // Configurable threshold from settings (default: 75.0%)
+      let minThreshold = 75.0;
+      try {
+        if (settingsRes.rows.length > 0) {
+          const parsed = JSON.parse(settingsRes.rows[0].value);
+          if (parsed?.attendanceRules?.minimumThresholdPercentage) {
+            minThreshold = Number(parsed.attendanceRules.minimumThresholdPercentage);
+          }
+        }
+      } catch {}
 
       // Calculate Today's Attendance from the latest live attendance record
       let todayAttendancePct = 0.0;
@@ -121,10 +144,14 @@ export const dashboardController = {
         totalFaculty,
         totalDepartments,
         totalClasses,
+        totalConductedPeriods,
+        presentRecords,
+        absentRecords,
         todayAttendancePct,
         presentToday,
         absentToday,
         overallAttendancePct,
+        minThreshold,
         departmentStats,
         recentActivities,
       });

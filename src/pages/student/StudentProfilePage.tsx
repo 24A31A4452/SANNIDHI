@@ -84,6 +84,41 @@ export const StudentProfilePage: React.FC = () => {
             </div>
           </Card>
 
+          <Card title="Attendance Compliance Standing" subtitle="Standard semester attendance calculation">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-slate-400 block text-[10px] uppercase font-bold">Attendance Rate</span>
+                <span className="font-extrabold text-blue-700 text-lg mt-0.5 block">
+                  {student.attendancePercentage ?? 0}%
+                </span>
+              </div>
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-slate-400 block text-[10px] uppercase font-bold">Conducted Periods</span>
+                <span className="font-bold text-slate-900 text-lg mt-0.5 block">
+                  {student.totalClasses ?? 0}
+                </span>
+              </div>
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-slate-400 block text-[10px] uppercase font-bold">Attended Periods</span>
+                <span className="font-bold text-emerald-600 text-lg mt-0.5 block">
+                  {student.attendedClasses ?? 0}
+                </span>
+              </div>
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-slate-400 block text-[10px] uppercase font-bold">Compliance Status</span>
+                <span
+                  className={`inline-block font-bold text-xs px-2.5 py-1 rounded-full mt-1 border ${
+                    (student.attendancePercentage ?? 0) >= 75
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-rose-50 text-rose-700 border-rose-200'
+                  }`}
+                >
+                  {(student.attendancePercentage ?? 0) >= 75 ? 'Eligible' : 'Shortage'}
+                </span>
+              </div>
+            </div>
+          </Card>
+
           <Card title="Parent & Guardian Emergency Contact" subtitle="Official contact records on file">
             <div className="grid grid-cols-2 gap-4 text-xs">
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">

@@ -1,6 +1,9 @@
 import { Request, Response } from 'express';
 import { getPool } from '../config/db';
-import { calculateHybridDailyScores } from '../services/hybridAttendanceService';
+import {
+  calculateStandardDailyBreakdown,
+  calculateAttendancePercentage,
+} from '../services/standardAttendanceService';
 
 export const reportController = {
   getAnalytics: async (req: Request, res: Response): Promise<void> => {
@@ -265,10 +268,26 @@ export const reportController = {
         };
       });
 
-      // 6. Compute Student-wise Attendance Reports with Hybrid Scoring (Requirements 1-6, 11)
+      // Fetch configurable minimum attendance threshold from settings (default: 75.0%)
+      let minThreshold = 75.0;
+      try {
+        const stRes = await pool.query("SELECT value FROM settings WHERE key = 'system_settings'");
+        if (stRes.rows.length > 0) {
+          const parsed = JSON.parse(stRes.rows[0].value);
+          if (parsed?.attendanceRules?.minimumThresholdPercentage) {
+            minThreshold = Number(parsed.attendanceRules.minimumThresholdPercentage);
+          }
+        }
+      } catch (err) {
+        // Fallback default 75%
+      }
+
+      // 6. Compute Student-wise Attendance Reports with Standard College Calculation
+      // Formula: (Total Present Periods / Total Conducted Periods) * 100
       const studentWise = students.map((std: any) => {
         const history: any[] = [];
         const dayPeriodMap = new Map<string, Array<{ status: 'present' | 'absent'; period: number }>>();
+        const stdSubMap = new Map<string, { subjectId: string; subjectCode: string; subjectName: string; total: number; present: number }>();
 
         records.forEach((rec: any) => {
           let recEntries: any[] = [];
@@ -292,6 +311,21 @@ export const reportController = {
               period: Number(rec.period),
             });
 
+            // Track Subject-wise attendance
+            const sKey = rec.subject_id || rec.subject_code;
+            if (!stdSubMap.has(sKey)) {
+              stdSubMap.set(sKey, {
+                subjectId: rec.subject_id,
+                subjectCode: rec.subject_code,
+                subjectName: rec.subject_name,
+                total: 0,
+                present: 0,
+              });
+            }
+            const subData = stdSubMap.get(sKey)!;
+            subData.total++;
+            if (isP) subData.present++;
+
             const dObj = new Date(rec.date + 'T00:00:00');
             const dName = dObj.toLocaleDateString('en-US', { weekday: 'short' });
 
@@ -309,15 +343,16 @@ export const reportController = {
           }
         });
 
-        // Compute authoritative hybrid daily scores and cumulative score for this student
-        const { cumulativeScore, dailyBreakdown } = calculateHybridDailyScores(dayPeriodMap);
+        // Compute standard day-wise and cumulative semester percentages
+        const { semesterAttendancePct, totalConducted, totalPresent, totalAbsent, dailyBreakdown } =
+          calculateStandardDailyBreakdown(dayPeriodMap);
 
-        // Map daily adjustments and cumulative scores back to history rows
-        const dayScoreMap = new Map<string, { dailyAdjustment: number; dailyAdjustmentFormatted: string; cumulativeScore: number }>();
+        // Map daily attendance % back to history rows
+        const dayScoreMap = new Map<string, { dailyAttendancePct: number; dailyAttendanceFormatted: string; cumulativeScore: number }>();
         dailyBreakdown.forEach((b) => {
           dayScoreMap.set(b.date, {
-            dailyAdjustment: b.dailyAdjustment,
-            dailyAdjustmentFormatted: b.dailyAdjustmentFormatted,
+            dailyAttendancePct: b.dailyAttendancePct,
+            dailyAttendanceFormatted: b.dailyAttendanceFormatted,
             cumulativeScore: b.cumulativeScore,
           });
         });
@@ -326,25 +361,35 @@ export const reportController = {
           const dayInfo = dayScoreMap.get(h.date);
           return {
             ...h,
-            dailyAdjustment: dayInfo?.dailyAdjustment,
-            dailyAdjustmentFormatted: dayInfo?.dailyAdjustmentFormatted,
-            cumulativeScore: dayInfo?.cumulativeScore,
+            dailyAttendancePct: dayInfo?.dailyAttendancePct ?? 0,
+            dailyAttendanceFormatted: dayInfo?.dailyAttendanceFormatted ?? '—',
+            cumulativeScore: dayInfo?.cumulativeScore ?? 0,
           };
         }).sort((a, b) => b.date.localeCompare(a.date) || a.period - b.period);
 
-        let totalConducted = 0;
-        let presentPeriods = 0;
-        dailyBreakdown.forEach((b) => {
-          totalConducted += b.totalPeriods;
-          presentPeriods += b.presentPeriods;
-        });
-        const absentPeriods = totalConducted - presentPeriods;
-
-        // If no records filtered, use the student's stored cumulative score and counters
-        const finalAttendancePct = records.length > 0 ? cumulativeScore : Number(std.attendance_percentage || 0);
         const finalConducted = records.length > 0 ? totalConducted : Number(std.total_classes || 0);
-        const finalPresent = records.length > 0 ? presentPeriods : Number(std.attended_classes || 0);
-        const finalAbsent = records.length > 0 ? absentPeriods : Math.max(0, finalConducted - finalPresent);
+        const finalPresent = records.length > 0 ? totalPresent : Number(std.attended_classes || 0);
+        const finalAbsent = records.length > 0 ? totalAbsent : Math.max(0, finalConducted - finalPresent);
+        const finalAttendancePct = records.length > 0
+          ? semesterAttendancePct
+          : calculateAttendancePercentage(finalPresent, finalConducted);
+
+        const status: 'Eligible' | 'Shortage' = finalAttendancePct >= minThreshold ? 'Eligible' : 'Shortage';
+
+        // Subject-wise attendance calculation: (Present in Subject / Conducted in Subject) * 100
+        const subjectBreakdown = Array.from(stdSubMap.values()).map((s) => {
+          const pct = calculateAttendancePercentage(s.present, s.total);
+          return {
+            subjectId: s.subjectId,
+            subjectCode: s.subjectCode,
+            subjectName: s.subjectName,
+            totalConducted: s.total,
+            presentPeriods: s.present,
+            absentPeriods: s.total - s.present,
+            attendancePct: pct,
+            status: pct >= minThreshold ? ('Eligible' as const) : ('Shortage' as const),
+          };
+        });
 
         const latestDay = dailyBreakdown.length > 0 ? dailyBreakdown[dailyBreakdown.length - 1] : null;
 
@@ -360,19 +405,23 @@ export const reportController = {
           presentPeriods: finalPresent,
           absentPeriods: finalAbsent,
           attendancePct: finalAttendancePct,
-          latestDailyAdjustment: latestDay ? latestDay.dailyAdjustment : null,
-          latestDailyAdjustmentFormatted: latestDay ? latestDay.dailyAdjustmentFormatted : '—',
+          status,
+          minThreshold,
+          latestDailyAdjustment: latestDay ? latestDay.dailyAttendancePct : null,
+          latestDailyAdjustmentFormatted: latestDay ? latestDay.dailyAttendanceFormatted : '—',
           dailyBreakdown,
+          subjectBreakdown,
           history: enrichedHistory,
         };
       });
 
-      // Overall average across students
-      let sumScores = 0;
-      studentWise.forEach((s) => {
-        sumScores += s.attendancePct;
-      });
-      if (studentWise.length > 0) {
+      // Overall average across students / records
+      overallAttendancePct = 0.0;
+      const totalMarks = totalPresentMarks + totalAbsentMarks;
+      if (totalMarks > 0) {
+        overallAttendancePct = Number(((totalPresentMarks / totalMarks) * 100).toFixed(1));
+      } else if (studentWise.length > 0 && records.length === 0) {
+        const sumScores = studentWise.reduce((acc, s) => acc + s.attendancePct, 0);
         overallAttendancePct = Number((sumScores / studentWise.length).toFixed(1));
       }
 
@@ -383,6 +432,7 @@ export const reportController = {
           totalPresent: totalPresentMarks,
           totalAbsent: totalAbsentMarks,
           overallAttendancePct,
+          minThreshold,
         },
         dayWise,
         periodWise,
@@ -458,6 +508,17 @@ export const reportController = {
       const pool = getPool();
       const { departmentId, year, section, searchQuery } = req.query;
 
+      let minThreshold = 75.0;
+      try {
+        const stRes = await pool.query("SELECT value FROM settings WHERE key = 'system_settings'");
+        if (stRes.rows.length > 0) {
+          const parsed = JSON.parse(stRes.rows[0].value);
+          if (parsed?.attendanceRules?.minimumThresholdPercentage) {
+            minThreshold = Number(parsed.attendanceRules.minimumThresholdPercentage);
+          }
+        }
+      } catch (err) {}
+
       let query = 'SELECT * FROM students WHERE 1=1';
       const params: any[] = [];
       let idx = 1;
@@ -473,10 +534,8 @@ export const reportController = {
 
       const result = await pool.query(query, params);
       const rows = result.rows.map((s: any) => {
-        const pct = s.attendance_percentage || 0;
-        let statusCategory = 'Normal';
-        if (pct < 65) statusCategory = 'Critical Shortage';
-        else if (pct < 75) statusCategory = 'Shortage Warning';
+        const pct = Number(s.attendance_percentage || 0);
+        const status = pct >= minThreshold ? 'Eligible' : 'Shortage';
 
         return {
           rollNumber: s.roll_number,
@@ -488,7 +547,8 @@ export const reportController = {
           attendedClasses: Number(s.attended_classes || 0),
           absentClasses: Math.max(0, Number(s.total_classes || 0) - Number(s.attended_classes || 0)),
           attendancePercentage: pct,
-          statusCategory,
+          status,
+          minThreshold,
         };
       });
 

@@ -9,6 +9,8 @@ import {
   GraduationCap,
   Bell,
   CheckCircle2,
+  XCircle,
+  Clock,
   Info,
   ArrowRight,
   Zap,
@@ -40,10 +42,14 @@ export const AdminDashboard: React.FC = () => {
 
   const [stats, setStats] = useState<{
     totalStudents: number;
+    totalConductedPeriods: number;
+    presentRecords: number;
+    absentRecords: number;
     overallAttendancePct: number;
     todayAttendancePct: number;
     presentToday: number;
     absentToday: number;
+    minThreshold: number;
     departmentStats: Array<{ name: string; code: string; value: number; studentCount: number; color: string }>;
     recentActivities: Array<{
       id: string;
@@ -60,10 +66,14 @@ export const AdminDashboard: React.FC = () => {
     }>;
   }>({
     totalStudents: 72,
+    totalConductedPeriods: 0,
+    presentRecords: 0,
+    absentRecords: 0,
     overallAttendancePct: 0.0,
     todayAttendancePct: 0.0,
     presentToday: 0,
     absentToday: 0,
+    minThreshold: 75.0,
     departmentStats: [
       { name: 'Data Science', code: 'CSE(DS)', value: 0.0, studentCount: 72, color: '#2563EB' },
       { name: 'Computer Science', code: 'CSE', value: 0.0, studentCount: 0, color: '#10B981' },
@@ -82,10 +92,14 @@ export const AdminDashboard: React.FC = () => {
           setStats((prev) => ({
             ...prev,
             totalStudents: res.data.totalStudents !== undefined ? res.data.totalStudents : prev.totalStudents,
+            totalConductedPeriods: res.data.totalConductedPeriods !== undefined ? res.data.totalConductedPeriods : prev.totalConductedPeriods,
+            presentRecords: res.data.presentRecords !== undefined ? res.data.presentRecords : prev.presentRecords,
+            absentRecords: res.data.absentRecords !== undefined ? res.data.absentRecords : prev.absentRecords,
             overallAttendancePct: res.data.overallAttendancePct !== undefined ? res.data.overallAttendancePct : prev.overallAttendancePct,
             todayAttendancePct: res.data.todayAttendancePct !== undefined ? res.data.todayAttendancePct : prev.todayAttendancePct,
             presentToday: res.data.presentToday !== undefined ? res.data.presentToday : prev.presentToday,
             absentToday: res.data.absentToday !== undefined ? res.data.absentToday : prev.absentToday,
+            minThreshold: res.data.minThreshold !== undefined ? res.data.minThreshold : prev.minThreshold,
             departmentStats: (res.data.departmentStats && res.data.departmentStats.length > 0) ? res.data.departmentStats : prev.departmentStats,
             recentActivities: res.data.recentActivities || [],
           }));
@@ -202,94 +216,90 @@ export const AdminDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Top 4 Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
+      {/* 2. Top Summary Metric Cards (Requirement 7) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 md:gap-4">
         {/* Card 1: Total Students */}
-        <div className="rounded-2xl p-4 md:p-5 border border-sky-100 bg-gradient-to-b from-[#EEF7FF] to-[#F7FAFD] shadow-soft-sm flex items-center justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-[#2563EB] text-white flex items-center justify-center shadow-md shadow-blue-500/20">
-              <Users className="w-7 h-7" />
+        <div className="rounded-2xl p-4 border border-sky-100 bg-gradient-to-b from-[#EEF7FF] to-[#F7FAFD] shadow-soft-sm flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#2563EB] text-white flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0">
+              <Users className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="text-2xl md:text-3xl font-extrabold text-slate-900 leading-tight">
+              <h3 className="text-xl md:text-2xl font-extrabold text-slate-900 leading-tight">
                 {formatNumber(stats.totalStudents)}
               </h3>
-              <p className="text-xs font-medium text-slate-500 mt-0.5">Total Students</p>
+              <p className="text-[11px] font-medium text-slate-500 mt-0.5">Total Students</p>
             </div>
-          </div>
-          <div className="text-xs font-bold text-blue-600 flex items-center gap-0.5 self-end pb-1">
-            <span>Live Enrolled</span>
           </div>
         </div>
 
-        {/* Card 2: Overall Attendance */}
-        <div className="rounded-2xl p-4 md:p-5 border border-emerald-100 bg-gradient-to-b from-[#EAFBF3] to-[#F7FCF9] shadow-soft-sm flex items-center justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-[#10B981] text-white flex items-center justify-center shadow-md shadow-emerald-500/20">
-              <Check className="w-7 h-7 stroke-[3]" />
+        {/* Card 2: Total Conducted Periods */}
+        <div className="rounded-2xl p-4 border border-purple-100 bg-gradient-to-b from-[#F5F0FF] to-[#FAF8FD] shadow-soft-sm flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#8B5CF6] text-white flex items-center justify-center shadow-md shadow-purple-500/20 shrink-0">
+              <Clock className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="text-2xl md:text-3xl font-extrabold text-slate-900 leading-tight">
+              <h3 className="text-xl md:text-2xl font-extrabold text-slate-900 leading-tight">
+                {stats.totalConductedPeriods}
+              </h3>
+              <p className="text-[11px] font-medium text-slate-500 mt-0.5">Conducted Periods</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 3: Present Records */}
+        <div className="rounded-2xl p-4 border border-emerald-100 bg-gradient-to-b from-[#EAFBF3] to-[#F7FCF9] shadow-soft-sm flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#10B981] text-white flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0">
+              <CheckCircle2 className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-xl md:text-2xl font-extrabold text-slate-900 leading-tight">
+                {formatNumber(stats.presentRecords)}
+              </h3>
+              <p className="text-[11px] font-medium text-slate-500 mt-0.5">Present Records</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 4: Absent Records */}
+        <div className="rounded-2xl p-4 border border-orange-100 bg-gradient-to-b from-[#FFF4ED] to-[#FFFBF8] shadow-soft-sm flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#F97316] text-white flex items-center justify-center shadow-md shadow-orange-500/20 shrink-0">
+              <XCircle className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-xl md:text-2xl font-extrabold text-slate-900 leading-tight">
+                {formatNumber(stats.absentRecords)}
+              </h3>
+              <p className="text-[11px] font-medium text-slate-500 mt-0.5">Absent Records</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 5: Overall Attendance Percentage */}
+        <div className="rounded-2xl p-4 border border-blue-100 bg-gradient-to-b from-[#EFF6FF] to-[#F8FAFC] shadow-soft-sm flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#1E40AF] text-white flex items-center justify-center shadow-md shadow-blue-900/20 shrink-0">
+              <TrendingUp className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-xl md:text-2xl font-extrabold text-slate-900 leading-tight">
                 {stats.overallAttendancePct}%
               </h3>
-              <p className="text-xs font-medium text-slate-500 mt-0.5">Overall Attendance</p>
+              <p className="text-[11px] font-medium text-slate-500 mt-0.5">Overall Attendance</p>
             </div>
           </div>
-          <div className="text-xs font-bold text-emerald-600 flex items-center gap-0.5 self-end pb-1">
-            {stats.overallAttendancePct > 0 ? (
-              <>
-                <span>↑</span>
-                <span>+1.2%</span>
-              </>
-            ) : (
-              <span>Day 1 Ready</span>
-            )}
-          </div>
-        </div>
-
-        {/* Card 3: Today's Attendance */}
-        <div className="rounded-2xl p-4 md:p-5 border border-purple-100 bg-gradient-to-b from-[#F5F0FF] to-[#FAF8FD] shadow-soft-sm flex items-center justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-[#8B5CF6] text-white flex items-center justify-center shadow-md shadow-purple-500/20">
-              <CalendarDays className="w-7 h-7" />
-            </div>
-            <div>
-              <h3 className="text-2xl md:text-3xl font-extrabold text-slate-900 leading-tight">
-                {stats.todayAttendancePct}%
-              </h3>
-              <p className="text-xs font-medium text-slate-500 mt-0.5">
-                Today's Attendance <span className="font-bold text-purple-700">({stats.presentToday} Present)</span>
-              </p>
-            </div>
-          </div>
-          <div className="text-xs font-bold text-purple-600 flex items-center gap-0.5 self-end pb-1">
-            {stats.todayAttendancePct > 0 ? (
-              <>
-                <span>↑</span>
-                <span>+0.5%</span>
-              </>
-            ) : (
-              <span>Pending</span>
-            )}
-          </div>
-        </div>
-
-        {/* Card 4: Absentees Today */}
-        <div className="rounded-2xl p-4 md:p-5 border border-orange-100 bg-gradient-to-b from-[#FFF4ED] to-[#FFFBF8] shadow-soft-sm flex items-center justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-[#F97316] text-white flex items-center justify-center shadow-md shadow-orange-500/20">
-              <AlertTriangle className="w-7 h-7" />
-            </div>
-            <div>
-              <h3 className="text-2xl md:text-3xl font-extrabold text-slate-900 leading-tight">
-                {stats.absentToday}
-              </h3>
-              <p className="text-xs font-medium text-slate-500 mt-0.5">Absentees Today</p>
-            </div>
-          </div>
-          <div className="text-xs font-bold text-rose-600 flex items-center gap-0.5 self-end pb-1">
-            <span>{stats.absentToday > 0 ? `-${stats.absentToday}` : '0'}</span>
-          </div>
+          <span
+            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border self-start ${
+              stats.overallAttendancePct >= stats.minThreshold
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-rose-50 text-rose-700 border-rose-200'
+            }`}
+          >
+            {stats.overallAttendancePct >= stats.minThreshold ? 'Eligible' : 'Shortage'}
+          </span>
         </div>
       </div>
 

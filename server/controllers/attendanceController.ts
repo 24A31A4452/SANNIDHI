@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { getPool } from '../config/db';
-import { recalculateStudentsHybridScores } from '../services/hybridAttendanceService';
+import { recalculateStudentsAttendance } from '../services/standardAttendanceService';
 
 export const attendanceController = {
   getRecords: async (req: Request, res: Response): Promise<void> => {
@@ -175,10 +175,10 @@ export const attendanceController = {
         );
       }
 
-      // Authoritative Hybrid Attendance recalculation for each student:
-      // Rules: starts at 0%, separate per day, -2.5% if all absent, (P/T)*0.8 if present >= 1, clamped [0, 100]
+      // Authoritative Standard College Attendance recalculation for affected students:
+      // Formula: (Total Present Periods / Total Conducted Periods) * 100
       const studentIds = entries.map((e: any) => e.studentId);
-      await recalculateStudentsHybridScores(studentIds, pool);
+      await recalculateStudentsAttendance(studentIds, pool);
 
       res.status(201).json({
         id: recordId,

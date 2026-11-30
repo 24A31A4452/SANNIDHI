@@ -363,50 +363,37 @@ export const SettingsPage: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                 <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
-                  Configured Scoring System
+                  Standard College Attendance Formula
                 </h4>
-                <div>
-                  <label className="block text-slate-600 mb-1 font-semibold">
-                    Present Daily Multiplier (Formula factor per attended period)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={settings.attendanceRules.presentDeltaPercentage}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        attendanceRules: {
-                          ...settings.attendanceRules,
-                          presentDeltaPercentage: parseFloat(e.target.value) || 0.8,
-                        },
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono font-bold text-emerald-700"
-                  />
-                  <p className="text-[11px] text-slate-400 mt-0.5">SANNIDHI  System rule: (Present / Conducted) × 0.8</p>
+                <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                  <div className="font-mono text-xs font-bold text-blue-900 mb-1">
+                    Attendance % = (Total Present Periods / Total Conducted Periods) × 100
+                  </div>
+                  <p className="text-[11px] text-blue-700">
+                    Standard engineering college model. Calculated strictly by periods (not days). Only conducted sessions with submitted attendance are counted.
+                  </p>
                 </div>
 
                 <div>
                   <label className="block text-slate-600 mb-1 font-semibold">
-                    Full-Day Absent Deduction (Points deducted once per absent day)
+                    Calculation Engine Mode
                   </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={settings.attendanceRules.absentDeltaPercentage}
+                  <select
+                    value={settings.attendanceRules.calculationMode || 'standard_period_percentage'}
                     onChange={(e) =>
                       setSettings({
                         ...settings,
                         attendanceRules: {
                           ...settings.attendanceRules,
-                          absentDeltaPercentage: parseFloat(e.target.value) || -2.5,
+                          calculationMode: e.target.value as any,
                         },
                       })
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono font-bold text-rose-700"
-                  />
-                  <p className="text-[11px] text-slate-400 mt-0.5">Deduct 2.5 percentage points once when absent for all periods</p>
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900 font-semibold"
+                  >
+                    <option value="standard_period_percentage">Standard College Attendance ((Present / Conducted) × 100)</option>
+                  </select>
+                  <p className="text-[11px] text-slate-400 mt-0.5">Full semester & daily period attendance tracking</p>
                 </div>
               </div>
 

@@ -25,9 +25,7 @@ const DEFAULT_SETTINGS = {
   attendanceRules: {
     minimumThresholdPercentage: 75.0,
     shortageWarningThresholdPercentage: 65.0,
-    presentDeltaPercentage: 0.8,
-    absentDeltaPercentage: -2.5,
-    calculationMode: 'hybrid_daily',
+    calculationMode: 'standard_period_percentage',
     allowLateMarkingDays: 2,
     crMarkingAllowed: true,
   },

@@ -22,9 +22,9 @@ export interface AcademicYearSetting {
 export interface AttendanceRuleSettings {
   minimumThresholdPercentage: number; // e.g. 75%
   shortageWarningThresholdPercentage: number; // e.g. 65%
-  presentDeltaPercentage: number; // +0.8
-  absentDeltaPercentage: number; // -2.5
-  calculationMode: 'percentage_weighted' | 'strict_ratio';
+  presentDeltaPercentage?: number;
+  absentDeltaPercentage?: number;
+  calculationMode?: 'standard_period_percentage' | 'percentage_weighted' | 'strict_ratio';
   allowLateMarkingDays: number;
   crMarkingAllowed: boolean;
 }

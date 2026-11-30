@@ -133,17 +133,16 @@ export const StudentCalendar: React.FC = () => {
             return (
               <div
                 key={dayNum}
-                className={`h-20 p-1.5 rounded-xl border text-left flex flex-col justify-between transition ${
-                  info?.status === 'present'
+                className={`h-20 p-1.5 rounded-xl border text-left flex flex-col justify-between transition ${info?.status === 'present'
                     ? 'bg-emerald-50/60 border-emerald-200 text-emerald-900'
                     : info?.status === 'absent'
-                    ? 'bg-rose-50/60 border-rose-200 text-rose-900'
-                    : info?.status === 'partial'
-                    ? 'bg-amber-50/60 border-amber-200 text-amber-900'
-                    : isWeekend
-                    ? 'bg-slate-50/80 border-slate-100 text-slate-400'
-                    : 'bg-white border-slate-200 text-slate-700'
-                }`}
+                      ? 'bg-rose-50/60 border-rose-200 text-rose-900'
+                      : info?.status === 'partial'
+                        ? 'bg-amber-50/60 border-amber-200 text-amber-900'
+                        : isWeekend
+                          ? 'bg-slate-50/80 border-slate-100 text-slate-400'
+                          : 'bg-white border-slate-200 text-slate-700'
+                  }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold">{dayNum}</span>
@@ -156,8 +155,8 @@ export const StudentCalendar: React.FC = () => {
                     {info.status === 'present'
                       ? 'Full Turnout'
                       : info.status === 'absent'
-                      ? 'Absent'
-                      : 'Partial'}
+                        ? 'Absent'
+                        : 'Partial'}
                   </span>
                 ) : isWeekend ? (
                   <span className="text-[10px] text-slate-400">Weekend</span>
