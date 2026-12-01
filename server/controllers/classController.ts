@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { getPool } from '../config/db';
+import { getPool, persistDatabaseToDisk } from '../config/db';
 
 export const classController = {
   getAll: async (req: Request, res: Response): Promise<void> => {
@@ -65,6 +65,7 @@ export const classController = {
         ]
       );
 
+      await persistDatabaseToDisk();
       res.status(201).json({ id, ...d, studentCount: 0 });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -98,6 +99,7 @@ export const classController = {
         await pool.query(`UPDATE classes SET ${setClauses.join(', ')} WHERE id = $${idx}`, values);
       }
 
+      await persistDatabaseToDisk();
       res.json({ message: 'Class section updated successfully' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -109,6 +111,7 @@ export const classController = {
       const pool = getPool();
       const { id } = req.params;
       await pool.query('DELETE FROM classes WHERE id = $1', [id]);
+      await persistDatabaseToDisk();
       res.json({ message: 'Class deleted successfully' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });

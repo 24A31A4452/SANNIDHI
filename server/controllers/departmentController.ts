@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { getPool } from '../config/db';
+import { getPool, persistDatabaseToDisk } from '../config/db';
 
 export const departmentController = {
   getAll: async (_req: Request, res: Response): Promise<void> => {
@@ -56,6 +56,7 @@ export const departmentController = {
         [id, d.code.toUpperCase(), d.name, d.description || '', d.headOfDepartment]
       );
 
+      await persistDatabaseToDisk();
       res.status(201).json({ id, ...d, studentCount: 0, facultyCount: 0, totalClasses: 0 });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -74,6 +75,7 @@ export const departmentController = {
         [d.name, d.description, d.headOfDepartment, id]
       );
 
+      await persistDatabaseToDisk();
       res.json({ message: 'Department updated successfully' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -85,6 +87,7 @@ export const departmentController = {
       const pool = getPool();
       const { id } = req.params;
       await pool.query('DELETE FROM departments WHERE id = $1', [id]);
+      await persistDatabaseToDisk();
       res.json({ message: 'Department deleted successfully' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });

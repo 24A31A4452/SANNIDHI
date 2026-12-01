@@ -143,11 +143,14 @@ export async function initDb(): Promise<any> {
 
   // Wrap query to auto-persist mutations to disk storage
   const originalQuery = rawPool.query.bind(rawPool);
+  let isBooting = true;
   rawPool.query = async (...args: any[]) => {
     const res = await originalQuery(...args);
-    const sql = typeof args[0] === 'string' ? args[0].toUpperCase() : (args[0]?.text || '').toUpperCase();
-    if (sql.includes('INSERT') || sql.includes('UPDATE') || sql.includes('DELETE') || sql.includes('DROP')) {
-      scheduleDiskSave();
+    if (!isBooting) {
+      const sql = typeof args[0] === 'string' ? args[0].toUpperCase() : (args[0]?.text || '').toUpperCase();
+      if (sql.includes('INSERT') || sql.includes('UPDATE') || sql.includes('DELETE') || sql.includes('DROP')) {
+        scheduleDiskSave();
+      }
     }
     return res;
   };
@@ -155,9 +158,9 @@ export async function initDb(): Promise<any> {
 
   await runMigrations(pool);
 
-  // Check if persistent disk storage exists
+  // Check if persistent disk storage exists and restore ALL saved data intact
   let restored = false;
-  if (!process.env.VERCEL && fs.existsSync(DB_STORAGE_FILE)) {
+  if (fs.existsSync(DB_STORAGE_FILE)) {
     try {
       console.log('📂 Restoring database state from disk storage (data/database_state.json)...');
       const raw = fs.readFileSync(DB_STORAGE_FILE, 'utf8');
@@ -168,17 +171,13 @@ export async function initDb(): Promise<any> {
           const cols = Object.keys(row);
           if (cols.length === 0) continue;
           const placeholders = cols.map((_, i) => `$${i + 1}`).join(', ');
-          await pool.query(
+          await originalQuery(
             `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${placeholders}) ON CONFLICT DO NOTHING`,
             Object.values(row)
           );
         }
       }
-      // Guarantee clean slate for attendance records and student scores
-      await pool.query('DELETE FROM attendance_records');
-      await pool.query('DELETE FROM student_daily_scores');
-      await pool.query('UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0');
-      console.log('✅ Database state restored from disk. Attendance logs cleared & student attendance verified at 0.0%.');
+      console.log('✅ Database state restored from disk with all faculty, student, and attendance records preserved.');
       restored = true;
     } catch (err) {
       console.warn('⚠️ Disk restore failed, falling back to master seed:', err);
@@ -193,6 +192,7 @@ export async function initDb(): Promise<any> {
     }
   }
 
+  isBooting = false;
   return pool;
 }
 
@@ -364,43 +364,14 @@ async function runMigrations(db: any) {
     CREATE INDEX IF NOT EXISTS idx_student_daily_scores_std ON student_daily_scores (student_id, date);
     CREATE INDEX IF NOT EXISTS idx_student_daily_scores_date ON student_daily_scores (date);
 
-    -- Ensure CSD0001 is active and remove deprecated FAC2021001
-    DELETE FROM faculty WHERE faculty_id = 'FAC2021001';
-    DELETE FROM users WHERE username = 'FAC2021001' OR username = 'CDS0001';
-    UPDATE classes SET class_teacher_id = 'CSD0001', class_teacher_name = 'Dr. V. Radhika' WHERE class_teacher_id = 'FAC2021001';
-    UPDATE users SET email = 'csd0001@gmail.com' WHERE username = 'CSD0001';
-    UPDATE faculty SET email = 'csd0001@gmail.com' WHERE faculty_id = 'CSD0001';
-    UPDATE faculty SET email = 'priya.sundaram@gmail.com' WHERE faculty_id = 'FAC2021002';
-
-    -- Passwords Configuration: Admin = PEC@1234!, Faculty 1st login = DS@PRAG
-    UPDATE users SET password_hash = '${bcrypt.hashSync('PEC@1234!', 10)}' WHERE username = 'admin';
-    UPDATE users SET password_hash = '${bcrypt.hashSync('DS@PRAG', 10)}', is_first_login = true, must_change_password = true WHERE role = 'faculty';
-
-    -- Synchronize all faculty accounts to users table so any Faculty ID can immediately log in with DS@PRAG
+    -- Ensure any faculty profile missing a login user gets a default account without overwriting existing passwords/edits
     INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
     SELECT 'acc-' || LOWER(faculty_id), UPPER(faculty_id), '${bcrypt.hashSync('DS@PRAG', 10)}', 'faculty', full_name, email, true, true, true, department_id
     FROM faculty
-    ON CONFLICT (username) DO UPDATE SET password_hash = '${bcrypt.hashSync('DS@PRAG', 10)}', name = EXCLUDED.name, email = EXCLUDED.email, department_id = EXCLUDED.department_id;
-
-    -- Synchronize department counters to match live faculty & student records
-    UPDATE departments SET student_count = 72, faculty_count = 1, total_classes = 1 WHERE code = 'CSE(DS)';
-    UPDATE departments SET student_count = 0, faculty_count = 1, total_classes = 1 WHERE code = 'CSE';
-    UPDATE departments SET student_count = 0, faculty_count = 0, total_classes = 0 WHERE code != 'CSE(DS)' AND code != 'CSE';
+    ON CONFLICT (username) DO NOTHING;
   `);
 
-  // Day 1 Clean Slate: Ensure all past attendance logs are cleared and all student attendance is strictly 0.0%
-  try {
-    await db.query(`
-      DELETE FROM attendance_records;
-      DELETE FROM student_daily_scores;
-      UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0;
-    `);
-    console.log('✅ Clean Slate Active: All attendance logs cleared and all students set to 0.0% attendance.');
-  } catch (resetErr) {
-    console.warn('⚠️ Clean Slate notice:', resetErr);
-  }
-
-  console.log('✅ PostgreSQL Schema migrations & indexes complete. Faculty emails updated to @gmail.com.');
+  console.log('✅ PostgreSQL Schema migrations & indexes complete. All existing data & attendance preserved.');
 }
 
 async function seedInitialData(db: any) {
@@ -504,7 +475,16 @@ async function seedInitialData(db: any) {
   `);
 
   // 6. Pragati Engineering College Student Roster (from uploaded official sheet)
-  const pragatiStudents = [
+  const pragatiStudents: Array<{
+    roll: string;
+    name: string;
+    isCr?: boolean;
+    isCR?: boolean;
+    isGR?: boolean;
+    isAGR?: boolean;
+    isACR?: boolean;
+    crAuth?: boolean;
+  }> = [
     { roll: '24A31A4401', name: 'ALLA PAVITHRA' },
     { roll: '24A31A4402', name: 'ANKANA LEELA GANESWARI BHAVANI' },
     { roll: '24A31A4403', name: 'ASWITHA SAI GADDE' },
@@ -577,8 +557,6 @@ async function seedInitialData(db: any) {
     { roll: '25A35A4404', name: 'GADI NAGESWARA RAO' },
     { roll: '25A35A4405', name: 'MYNAM SRI RAM' },
     { roll: '25A35A4406', name: 'SURAMPUDI VINAY KUMAR' },
-    // Also include standard test student
-    { roll: '21CS001', name: 'Aarav Sharma', isCr: true, crAuth: true },
   ];
 
   const userRows: string[] = [];
@@ -590,7 +568,7 @@ async function seedInitialData(db: any) {
     const accId = `acc-${s.roll.toLowerCase()}`;
     const email = `${s.roll.toLowerCase()}@pragati.ac.in`;
     const phone = `98480${(10000 + i).toString().slice(1)}`;
-    const isCr = !!s.isCr;
+    const isCr = !!(s.isCr || s.isCR || s.isGR || s.isAGR || s.isACR);
     const crAuth = !!s.crAuth;
     const escapedName = s.name.replace(/'/g, "''");
 

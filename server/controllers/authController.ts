@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { getPool } from '../config/db';
+import { getPool, persistDatabaseToDisk } from '../config/db';
 import { signJwt, AuthRequest } from '../middleware/authMiddleware';
 import { maskEmail, sendOtpEmail } from '../utils/emailService';
 
@@ -472,6 +472,7 @@ export const authController = {
 
       // Clean up used OTP
       await pool.query('DELETE FROM otps WHERE user_id = $1', [user.id]);
+      await persistDatabaseToDisk();
 
       // Query updated user
       const updatedUserRes = await pool.query('SELECT * FROM users WHERE id = $1', [user.id]);
@@ -602,6 +603,7 @@ export const authController = {
         'UPDATE users SET password_hash = $1, is_first_login = false, must_change_password = false WHERE id = $2',
         [newHash, u.id]
       );
+      await persistDatabaseToDisk();
 
       let extraData: any = {};
       if (u.role === 'student') {
@@ -688,6 +690,7 @@ export const authController = {
         'UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2',
         [newHash, req.user.id]
       );
+      await persistDatabaseToDisk();
       res.json({ message: 'Password updated successfully' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });

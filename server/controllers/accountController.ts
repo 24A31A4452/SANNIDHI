@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import { getPool } from '../config/db';
+import { getPool, persistDatabaseToDisk } from '../config/db';
 
 export const accountController = {
   getAll: async (_req: Request, res: Response): Promise<void> => {
@@ -38,6 +38,7 @@ export const accountController = {
         [id, d.username.toLowerCase(), hashedPassword, d.role, d.name, d.email]
       );
 
+      await persistDatabaseToDisk();
       res.status(201).json({ id, ...d, status: 'active', isFirstLogin: true, mustChangePassword: true });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -55,6 +56,7 @@ export const accountController = {
         'UPDATE users SET is_active = $1 WHERE id = $2 OR LOWER(username) = LOWER($2) OR id = $3',
         [isActive, id, `acc-${id.toLowerCase()}`]
       );
+      await persistDatabaseToDisk();
       res.json({ message: 'Account status updated' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -86,6 +88,7 @@ export const accountController = {
         'UPDATE users SET password_hash = $1, is_first_login = true, must_change_password = true WHERE id = $2',
         [hashedPassword, targetUser.id]
       );
+      await persistDatabaseToDisk();
 
       res.json({
         message: `Password successfully reset to default (${defaultPassword}). Mandatory first-time password setup enabled.`,

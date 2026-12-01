@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import { getPool } from '../config/db';
+import { getPool, persistDatabaseToDisk } from '../config/db';
 
 export const studentController = {
   getAll: async (req: Request, res: Response): Promise<void> => {
@@ -149,6 +149,7 @@ export const studentController = {
         [userId, rollNumber, defaultHash, d.fullName, d.email, d.departmentId]
       );
 
+      await persistDatabaseToDisk();
       res.status(201).json({ id, ...d, rollNumber });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -182,9 +183,9 @@ export const studentController = {
             s.fullName,
             rollNumber,
             s.email,
-            s.phoneNumber,
-            s.parentName,
-            s.parentContactNumber,
+            s.phoneNumber || '',
+            s.parentName || '',
+            s.parentContactNumber || '',
             s.departmentId,
             s.departmentName,
             s.academicYear || '2026-2027',
@@ -209,6 +210,7 @@ export const studentController = {
         );
       }
 
+      await persistDatabaseToDisk();
       res.status(201).json({ message: `Successfully imported ${students.length} students with default credentials (pragati2026)` });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -260,6 +262,25 @@ export const studentController = {
         values
       );
 
+      // Synchronize core profile changes to users table so login & profile stay consistent
+      if (updates.fullName || updates.email || updates.departmentId || updates.accountStatus || updates.rollNumber) {
+        const stdRes = await pool.query(
+          'SELECT user_id, roll_number, full_name, email, department_id, account_status FROM students WHERE id = $1 OR LOWER(roll_number) = LOWER($1)',
+          [id]
+        );
+        if (stdRes.rows.length > 0) {
+          const s = stdRes.rows[0];
+          const isActive = s.account_status === 'active';
+          await pool.query(
+            `UPDATE users
+             SET name = $1, email = $2, department_id = $3, is_active = $4, username = $5
+             WHERE id = $6 OR LOWER(username) = LOWER($5)`,
+            [s.full_name, s.email, s.department_id, isActive, s.roll_number, s.user_id || `acc-${s.roll_number.toLowerCase()}`]
+          );
+        }
+      }
+
+      await persistDatabaseToDisk();
       res.json({ message: 'Student updated successfully' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -271,6 +292,8 @@ export const studentController = {
       const pool = getPool();
       const { id } = req.params;
       await pool.query('DELETE FROM students WHERE id = $1 OR LOWER(roll_number) = LOWER($1)', [id]);
+      await pool.query('DELETE FROM users WHERE id = $1 OR LOWER(username) = LOWER($1)', [id]);
+      await persistDatabaseToDisk();
       res.json({ message: 'Student deleted successfully' });
     } catch (err: any) {
       res.status(500).json({ error: err.message });

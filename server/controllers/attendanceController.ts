@@ -199,6 +199,7 @@ export const attendanceController = {
       // Formula: (Total Present Periods / Total Conducted Periods) * 100
       const studentIds = entries.map((e: any) => e.studentId);
       await recalculateStudentsAttendance(studentIds, pool);
+      await persistDatabaseToDisk();
 
       res.status(201).json({
         id: recordId,

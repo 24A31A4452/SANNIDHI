@@ -132,18 +132,21 @@ async function initDb() {
   const rawPool = new adapter.Pool();
   console.log("\u2705 PostgreSQL Engine initialized successfully.");
   const originalQuery = rawPool.query.bind(rawPool);
+  let isBooting = true;
   rawPool.query = async (...args) => {
     const res = await originalQuery(...args);
-    const sql = typeof args[0] === "string" ? args[0].toUpperCase() : (args[0]?.text || "").toUpperCase();
-    if (sql.includes("INSERT") || sql.includes("UPDATE") || sql.includes("DELETE") || sql.includes("DROP")) {
-      scheduleDiskSave();
+    if (!isBooting) {
+      const sql = typeof args[0] === "string" ? args[0].toUpperCase() : (args[0]?.text || "").toUpperCase();
+      if (sql.includes("INSERT") || sql.includes("UPDATE") || sql.includes("DELETE") || sql.includes("DROP")) {
+        scheduleDiskSave();
+      }
     }
     return res;
   };
   pool = rawPool;
   await runMigrations(pool);
   let restored = false;
-  if (!process.env.VERCEL && fs.existsSync(DB_STORAGE_FILE)) {
+  if (fs.existsSync(DB_STORAGE_FILE)) {
     try {
       console.log("\u{1F4C2} Restoring database state from disk storage (data/database_state.json)...");
       const raw = fs.readFileSync(DB_STORAGE_FILE, "utf8");
@@ -154,16 +157,13 @@ async function initDb() {
           const cols = Object.keys(row);
           if (cols.length === 0) continue;
           const placeholders = cols.map((_, i) => `$${i + 1}`).join(", ");
-          await pool.query(
+          await originalQuery(
             `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${placeholders}) ON CONFLICT DO NOTHING`,
             Object.values(row)
           );
         }
       }
-      await pool.query("DELETE FROM attendance_records");
-      await pool.query("DELETE FROM student_daily_scores");
-      await pool.query("UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0");
-      console.log("\u2705 Database state restored from disk. Attendance logs cleared & student attendance verified at 0.0%.");
+      console.log("\u2705 Database state restored from disk with all faculty, student, and attendance records preserved.");
       restored = true;
     } catch (err) {
       console.warn("\u26A0\uFE0F Disk restore failed, falling back to master seed:", err);
@@ -176,6 +176,7 @@ async function initDb() {
       await persistDatabaseToDisk();
     }
   }
+  isBooting = false;
   return pool;
 }
 function getPool() {
@@ -344,40 +345,13 @@ async function runMigrations(db) {
     CREATE INDEX IF NOT EXISTS idx_student_daily_scores_std ON student_daily_scores (student_id, date);
     CREATE INDEX IF NOT EXISTS idx_student_daily_scores_date ON student_daily_scores (date);
 
-    -- Ensure CSD0001 is active and remove deprecated FAC2021001
-    DELETE FROM faculty WHERE faculty_id = 'FAC2021001';
-    DELETE FROM users WHERE username = 'FAC2021001' OR username = 'CDS0001';
-    UPDATE classes SET class_teacher_id = 'CSD0001', class_teacher_name = 'Dr. V. Radhika' WHERE class_teacher_id = 'FAC2021001';
-    UPDATE users SET email = 'csd0001@gmail.com' WHERE username = 'CSD0001';
-    UPDATE faculty SET email = 'csd0001@gmail.com' WHERE faculty_id = 'CSD0001';
-    UPDATE faculty SET email = 'priya.sundaram@gmail.com' WHERE faculty_id = 'FAC2021002';
-
-    -- Passwords Configuration: Admin = PEC@1234!, Faculty 1st login = DS@PRAG
-    UPDATE users SET password_hash = '${bcrypt.hashSync("PEC@1234!", 10)}' WHERE username = 'admin';
-    UPDATE users SET password_hash = '${bcrypt.hashSync("DS@PRAG", 10)}', is_first_login = true, must_change_password = true WHERE role = 'faculty';
-
-    -- Synchronize all faculty accounts to users table so any Faculty ID can immediately log in with DS@PRAG
+    -- Ensure any faculty profile missing a login user gets a default account without overwriting existing passwords/edits
     INSERT INTO users (id, username, password_hash, role, name, email, is_active, is_first_login, must_change_password, department_id)
     SELECT 'acc-' || LOWER(faculty_id), UPPER(faculty_id), '${bcrypt.hashSync("DS@PRAG", 10)}', 'faculty', full_name, email, true, true, true, department_id
     FROM faculty
-    ON CONFLICT (username) DO UPDATE SET password_hash = '${bcrypt.hashSync("DS@PRAG", 10)}', name = EXCLUDED.name, email = EXCLUDED.email, department_id = EXCLUDED.department_id;
-
-    -- Synchronize department counters to match live faculty & student records
-    UPDATE departments SET student_count = 72, faculty_count = 1, total_classes = 1 WHERE code = 'CSE(DS)';
-    UPDATE departments SET student_count = 0, faculty_count = 1, total_classes = 1 WHERE code = 'CSE';
-    UPDATE departments SET student_count = 0, faculty_count = 0, total_classes = 0 WHERE code != 'CSE(DS)' AND code != 'CSE';
+    ON CONFLICT (username) DO NOTHING;
   `);
-  try {
-    await db.query(`
-      DELETE FROM attendance_records;
-      DELETE FROM student_daily_scores;
-      UPDATE students SET total_classes = 0, attended_classes = 0, attendance_percentage = 0.0;
-    `);
-    console.log("\u2705 Clean Slate Active: All attendance logs cleared and all students set to 0.0% attendance.");
-  } catch (resetErr) {
-    console.warn("\u26A0\uFE0F Clean Slate notice:", resetErr);
-  }
-  console.log("\u2705 PostgreSQL Schema migrations & indexes complete. Faculty emails updated to @gmail.com.");
+  console.log("\u2705 PostgreSQL Schema migrations & indexes complete. All existing data & attendance preserved.");
 }
 async function seedInitialData(db) {
   console.log("\u{1F331} Seeding PostgreSQL master data with bcrypt hashed credentials...");
@@ -537,9 +511,7 @@ async function seedInitialData(db) {
     { roll: "25A35A4403", name: "JODA DHEENA" },
     { roll: "25A35A4404", name: "GADI NAGESWARA RAO" },
     { roll: "25A35A4405", name: "MYNAM SRI RAM" },
-    { roll: "25A35A4406", name: "SURAMPUDI VINAY KUMAR" },
-    // Also include standard test student
-    { roll: "21CS001", name: "Aarav Sharma", isCr: true, crAuth: true }
+    { roll: "25A35A4406", name: "SURAMPUDI VINAY KUMAR" }
   ];
   const userRows = [];
   const studentRows = [];
@@ -549,7 +521,7 @@ async function seedInitialData(db) {
     const accId = `acc-${s.roll.toLowerCase()}`;
     const email = `${s.roll.toLowerCase()}@pragati.ac.in`;
     const phone = `98480${(1e4 + i).toString().slice(1)}`;
-    const isCr = !!s.isCr;
+    const isCr = !!(s.isCr || s.isCR || s.isGR || s.isAGR || s.isACR);
     const crAuth = !!s.crAuth;
     const escapedName = s.name.replace(/'/g, "''");
     userRows.push(`('${accId}', '${s.roll}', '${defaultStudentHash}', 'student', '${escapedName}', '${email}', true, true, true, 'dept-cseds')`);
@@ -1074,6 +1046,7 @@ var authController = {
         [newPasswordHash, user.id]
       );
       await pool2.query("DELETE FROM otps WHERE user_id = $1", [user.id]);
+      await persistDatabaseToDisk();
       const updatedUserRes = await pool2.query("SELECT * FROM users WHERE id = $1", [user.id]);
       const updatedUser = updatedUserRes.rows[0];
       let extraData = {};
@@ -1179,6 +1152,7 @@ var authController = {
         "UPDATE users SET password_hash = $1, is_first_login = false, must_change_password = false WHERE id = $2",
         [newHash, u.id]
       );
+      await persistDatabaseToDisk();
       let extraData = {};
       if (u.role === "student") {
         const stdRes = await pool2.query(
@@ -1257,6 +1231,7 @@ var authController = {
         "UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2",
         [newHash, req.user.id]
       );
+      await persistDatabaseToDisk();
       res.json({ message: "Password updated successfully" });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -1401,6 +1376,7 @@ var studentController = {
          ON CONFLICT (username) DO NOTHING`,
         [userId, rollNumber, defaultHash, d.fullName, d.email, d.departmentId]
       );
+      await persistDatabaseToDisk();
       res.status(201).json({ id, ...d, rollNumber });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -1429,9 +1405,9 @@ var studentController = {
             s.fullName,
             rollNumber,
             s.email,
-            s.phoneNumber,
-            s.parentName,
-            s.parentContactNumber,
+            s.phoneNumber || "",
+            s.parentName || "",
+            s.parentContactNumber || "",
             s.departmentId,
             s.departmentName,
             s.academicYear || "2026-2027",
@@ -1453,6 +1429,7 @@ var studentController = {
           [userId, rollNumber, defaultHash, s.fullName, s.email, s.departmentId]
         );
       }
+      await persistDatabaseToDisk();
       res.status(201).json({ message: `Successfully imported ${students.length} students with default credentials (pragati2026)` });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -1496,6 +1473,23 @@ var studentController = {
         `UPDATE students SET ${setClauses.join(", ")} WHERE id = $${idx} OR LOWER(roll_number) = LOWER($${idx})`,
         values
       );
+      if (updates.fullName || updates.email || updates.departmentId || updates.accountStatus || updates.rollNumber) {
+        const stdRes = await pool2.query(
+          "SELECT user_id, roll_number, full_name, email, department_id, account_status FROM students WHERE id = $1 OR LOWER(roll_number) = LOWER($1)",
+          [id]
+        );
+        if (stdRes.rows.length > 0) {
+          const s = stdRes.rows[0];
+          const isActive = s.account_status === "active";
+          await pool2.query(
+            `UPDATE users
+             SET name = $1, email = $2, department_id = $3, is_active = $4, username = $5
+             WHERE id = $6 OR LOWER(username) = LOWER($5)`,
+            [s.full_name, s.email, s.department_id, isActive, s.roll_number, s.user_id || `acc-${s.roll_number.toLowerCase()}`]
+          );
+        }
+      }
+      await persistDatabaseToDisk();
       res.json({ message: "Student updated successfully" });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -1506,6 +1500,8 @@ var studentController = {
       const pool2 = getPool();
       const { id } = req.params;
       await pool2.query("DELETE FROM students WHERE id = $1 OR LOWER(roll_number) = LOWER($1)", [id]);
+      await pool2.query("DELETE FROM users WHERE id = $1 OR LOWER(username) = LOWER($1)", [id]);
+      await persistDatabaseToDisk();
       res.json({ message: "Student deleted successfully" });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -1735,6 +1731,7 @@ var departmentController = {
          VALUES ($1, $2, $3, $4, $5, 0, 0, 0)`,
         [id, d.code.toUpperCase(), d.name, d.description || "", d.headOfDepartment]
       );
+      await persistDatabaseToDisk();
       res.status(201).json({ id, ...d, studentCount: 0, facultyCount: 0, totalClasses: 0 });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -1750,6 +1747,7 @@ var departmentController = {
          WHERE id = $4`,
         [d.name, d.description, d.headOfDepartment, id]
       );
+      await persistDatabaseToDisk();
       res.json({ message: "Department updated successfully" });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -1760,6 +1758,7 @@ var departmentController = {
       const pool2 = getPool();
       const { id } = req.params;
       await pool2.query("DELETE FROM departments WHERE id = $1", [id]);
+      await persistDatabaseToDisk();
       res.json({ message: "Department deleted successfully" });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -1823,6 +1822,7 @@ var subjectController = {
           d.assignedFacultyName || null
         ]
       );
+      await persistDatabaseToDisk();
       res.status(201).json({ id, ...d });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -1862,6 +1862,7 @@ var subjectController = {
           id
         ]
       );
+      await persistDatabaseToDisk();
       res.json({ message: "Subject updated successfully" });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -1872,6 +1873,7 @@ var subjectController = {
       const pool2 = getPool();
       const { id } = req.params;
       await pool2.query("DELETE FROM subjects WHERE id = $1", [id]);
+      await persistDatabaseToDisk();
       res.json({ message: "Subject deleted successfully" });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -1936,6 +1938,7 @@ var classController = {
           Boolean(d.crAuthorized)
         ]
       );
+      await persistDatabaseToDisk();
       res.status(201).json({ id, ...d, studentCount: 0 });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -1997,6 +2000,7 @@ var classController = {
         values.push(id);
         await pool2.query(`UPDATE classes SET ${setClauses.join(", ")} WHERE id = $${idx}`, values);
       }
+      await persistDatabaseToDisk();
       res.json({ message: "Class section updated successfully" });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -2007,6 +2011,7 @@ var classController = {
       const pool2 = getPool();
       const { id } = req.params;
       await pool2.query("DELETE FROM classes WHERE id = $1", [id]);
+      await persistDatabaseToDisk();
       res.json({ message: "Class deleted successfully" });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -2378,6 +2383,7 @@ var attendanceController = {
       }
       const studentIds = entries.map((e) => e.studentId);
       await recalculateStudentsAttendance(studentIds, pool2);
+      await persistDatabaseToDisk();
       res.status(201).json({
         id: recordId,
         departmentId,
@@ -3039,6 +3045,7 @@ var accountController = {
          VALUES ($1, $2, $3, $4, $5, $6, true, true, true)`,
         [id, d.username.toLowerCase(), hashedPassword, d.role, d.name, d.email]
       );
+      await persistDatabaseToDisk();
       res.status(201).json({ id, ...d, status: "active", isFirstLogin: true, mustChangePassword: true });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -3054,6 +3061,7 @@ var accountController = {
         "UPDATE users SET is_active = $1 WHERE id = $2 OR LOWER(username) = LOWER($2) OR id = $3",
         [isActive, id, `acc-${id.toLowerCase()}`]
       );
+      await persistDatabaseToDisk();
       res.json({ message: "Account status updated" });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -3079,6 +3087,7 @@ var accountController = {
         "UPDATE users SET password_hash = $1, is_first_login = true, must_change_password = true WHERE id = $2",
         [hashedPassword, targetUser.id]
       );
+      await persistDatabaseToDisk();
       res.json({
         message: `Password successfully reset to default (${defaultPassword}). Mandatory first-time password setup enabled.`,
         isFirstLogin: true
@@ -3157,6 +3166,7 @@ var settingsController = {
          ON CONFLICT (key) DO UPDATE SET value = $1`,
         [jsonStr]
       );
+      await persistDatabaseToDisk();
       res.json(updates);
     } catch (err) {
       res.status(500).json({ error: err.message });

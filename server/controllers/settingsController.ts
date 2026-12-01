@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { getPool } from '../config/db';
+import { getPool, persistDatabaseToDisk } from '../config/db';
 
 const DEFAULT_SETTINGS = {
   college: {
@@ -72,6 +72,7 @@ export const settingsController = {
         [jsonStr]
       );
 
+      await persistDatabaseToDisk();
       res.json(updates);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
